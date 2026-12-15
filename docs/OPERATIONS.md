@@ -111,8 +111,9 @@ inside the canonical private repository. Refresh it with:
 ```
 
 The existing `com.mkazi.recruitagent.site` launchd job refreshes this file
-every 6 hours. It does not clone, commit, push, or publish to a second
-repository. Logs: `logs/site.out.log`.
+every 6 hours, copies it to `docs/index.html`, commits and pushes to `main`.
+GitHub Pages serves `main:/docs` at https://mk-knight23.github.io/mk-gmail-handler/.
+Logs: `logs/site.out.log`.
 
 For cutover, update the local main checkout, run the command above, verify
 the report, and confirm no legacy publisher is running. Then unpublish the

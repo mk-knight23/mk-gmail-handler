@@ -210,6 +210,14 @@ def make_handler(cfg):
             path = parsed.path
             if path == "/api/health":
                 return self._json({"ok": True, "ts": time.time()})
+            if path in ("/report", "/report/"):
+                # Public, sanitized aggregate report (built by build_site.py).
+                # No recruiter names or addresses are ever in this file.
+                site = Path(cfg.db_path).resolve().parent.parent / "site" / "index.html"
+                if not site.exists():
+                    return self._json({"error": "report not built yet"}, 404)
+                return self._send(200, site.read_text(encoding="utf-8").encode(),
+                                  "text/html; charset=utf-8")
             qs = parse_qs(parsed.query)
             if not self._token_ok(qs):
                 return self._json({"error": "unauthorized",

@@ -140,8 +140,8 @@ docs/        README( index) ARCHITECTURE OPERATIONS SECURITY REPLY-PLAYBOOK
   `.tunnel` (cloudflared → public URL), `.site` (refresh local report every 6 h).
 - Live dashboard: `http://127.0.0.1:8787` + public tunnel URL
   (`./scripts/launchd.sh status` prints current; quick-tunnel URL rotates on restart).
-- Static report: `site/index.html`, generated locally in the private product repository.
-- The former separate report repository is legacy; stop publishing to it and retire it after local verification.
+- Public report: https://mk-knight23.github.io/mk-gmail-handler/ — GitHub Pages from `main:/docs` in this repo.
+- The former separate report repository is archived; not used at runtime.
 - Dashboard pages: KPI cards, conversion funnel, interviews table, replies sent,
   rejections, inbox breakdown bars, pending approvals, recent activity; 20 s auto-refresh.
 - Gmail labels: 9 under `Recruit/` (Interview, Rejection, ActionNeeded, Recruiter,

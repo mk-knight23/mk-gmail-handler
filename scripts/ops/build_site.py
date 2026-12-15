@@ -152,6 +152,11 @@ def main() -> int:
     out.write_text(html, encoding="utf-8")
     (out.parent / ".nojekyll").write_text("", encoding="utf-8")
 
+    # GitHub Pages serves this repo from /docs — keep a copy there.
+    docs_out = ROOT / "docs" / "index.html"
+    docs_out.write_text(html, encoding="utf-8")
+    (ROOT / "docs" / ".nojekyll").write_text("", encoding="utf-8")
+
     print(f"site written: {out} ({len(html)} bytes)")
     print(f"  applications={summary['applications_submitted']} replies={summary['sends']} "
           f"interviews={summary['interview_invitations']} rejections={summary['rejections']}")
