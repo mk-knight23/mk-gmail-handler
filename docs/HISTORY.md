@@ -251,6 +251,16 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.7.0 — Git repo, shared knowledge base, GitHub Pages
+
+- Repo pushed to GitHub: **mk-knight23/mk-gmail-handler** (private).
+- Shared knowledge base vendored: `knowledge/profile.json`, `answers.json`,
+  `resumes/`; `scripts/setup/sync_knowledge.py` re-syncs from MK AutoApply.
+- `scripts/ops/build_site.py` → static white/gold report site.
+- Public report repo **mk-knight23/mk-gmail-handler-report** with GitHub Pages:
+  https://mk-knight23.github.io/mk-gmail-handler-report/
+- Cleanup: removed data/archive (43 old snapshots), caches, stray dirs.
+
 ### 0.6.0 — public white & gold website
 
 - Dashboard redesigned: white/gold theme, KPI row, interviews, replies sent,

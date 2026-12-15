@@ -44,6 +44,30 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 
 `make help` lists the one-word commands.
 
+## Links
+
+| What | Where |
+|---|---|
+| Product repo (private) | https://github.com/mk-knight23/mk-gmail-handler |
+| Public report site (GitHub Pages) | https://mk-knight23.github.io/mk-gmail-handler-report/ |
+| Live dashboard (tunnel) | `./scripts/launchd.sh status` prints the current URL |
+| Companion product — MK AutoApply | `/Users/mkazi/mk-autoapply` (source of the application ledger) |
+
+## Knowledge base (shared with MK AutoApply)
+
+Both products read the same facts about the candidate. This repo keeps a
+vendored copy in `knowledge/`:
+
+| File | What |
+|---|---|
+| `knowledge/profile.json` | identity, headline, links, education, certifications |
+| `knowledge/answers.json` | 496-rule answer bank (sponsorship, notice, skills…) |
+| `knowledge/resumes/{ai,client,support}/` | 6 resume PDFs (classic + visual) |
+
+`scripts/setup/sync_knowledge.py` re-syncs them from MK AutoApply whenever
+that copy changes. The application ledger (`applications.csv`, 6.8 MB) is
+**not** vendored — it is read live, read-only, from MK AutoApply.
+
 ## Status
 | Component | State |
 |---|---|

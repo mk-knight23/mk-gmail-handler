@@ -100,3 +100,15 @@ tail -f logs/tunnel.log         # tunnel log
 
 Quick-tunnel URLs change whenever the tunnel restarts. For a stable hostname
 attach a named tunnel to a Cloudflare account (needs `cloudflared login`).
+
+### GitHub Pages report (static)
+
+`scripts/ops/build_site.py` writes a self-contained white/gold `site/index.html`
+from the database (addresses masked, no backend). Publish it:
+
+```bash
+./.venv/bin/python scripts/ops/build_site.py
+cd site && git ...   # or copy index.html into the mk-gmail-handler-report repo's gh-pages branch
+```
+
+Public URL: https://mk-knight23.github.io/mk-gmail-handler-report/
