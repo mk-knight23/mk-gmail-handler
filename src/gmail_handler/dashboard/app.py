@@ -209,7 +209,8 @@ def make_handler(cfg):
             parsed = urlparse(self.path)
             path = parsed.path
             if path == "/api/health":
-                return self._json({"ok": True, "ts": time.time()})
+                from gmail_handler import __version__
+                return self._json({"ok": True, "ts": time.time(), "version": __version__})
             if path in ("/report", "/report/"):
                 # Public, sanitized aggregate report (built by build_site.py).
                 # No recruiter names or addresses are ever in this file.

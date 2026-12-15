@@ -1,0 +1,100 @@
+# Example configuration — copy to config.yaml and edit.
+# MK Gmail Handler — configuration
+# NOTE: settings only. Never put secrets here (use .env / Keychain).
+
+account:
+  email: you@example.com
+  display_name: Your Name
+  timezone: Asia/Kolkata
+
+paths:
+  # MK AutoApply — read-only ledger source (live, updated by the auto-applier).
+  autoapply_dir: /path/to/mk-autoapply
+  ledger: /path/to/mk-autoapply/applications.csv
+  # Shared knowledge base — vendored copy in this repo (synced by
+  # scripts/setup/sync_knowledge.py). Both products read the same facts.
+  profile_json: knowledge/profile.json
+  answers_json: knowledge/answers.json
+  resume_dir: knowledge/resumes
+  resume_verified_text: data/resume_ai_verified.txt
+  db: data/recruitment.db
+  logs: logs
+
+mode:
+  # dry_run   -> classify + decide, generate nothing, send nothing (safe test mode)
+  # draft     -> classify + decide + generate, write a Gmail DRAFT, never send
+  # send      -> classify + decide + generate, send ONLY categories in allowed_auto_categories
+  default: draft
+
+# Routine categories the agent may act on without a human, once authorized.
+allowed_auto_categories:
+  - application_acknowledgement
+  - recruiter_interest
+  - positive_response
+  - interview_confirmation
+  - interview_rescheduling
+  - interview_scheduling
+  - interview_invitation          # gated further by calendar check
+  - request_resume
+  - request_additional_info
+  - technical_screening
+  - job_description
+  - availability_inquiry
+  - notice_period_inquiry
+  - assessment_invitation
+  - application_status_update
+  - rejection
+  - follow_up
+
+# Categories that ALWAYS require explicit human approval, in every mode.
+always_escalate_categories:
+  - salary_expectation
+  - offer
+  - suspicious
+  - unknown_info
+
+safety:
+  min_confidence_auto: 0.72      # below this -> draft, never send
+  max_sends_per_hour: 12
+  max_sends_per_day: 40
+  max_sends_per_thread: 3        # prevents follow-up pestering
+  stop_file: STOP
+  require_thread_match_for_send: true
+  blocked_domains: []            # e.g. ["noreply.spam.example"]
+  allowed_senders: []            # empty = domain/pattern rules apply
+
+reply:
+  # draft -> write to Gmail Drafts for review. send -> actually send.
+  mode: draft
+  # Draft mode never sends. (The old "thank-you always sends" bypass was
+  # removed in 0.10.0 — a rejection reply is staged as a draft like any other.)
+  max_per_run: 12
+
+followup:
+  enabled: true
+  # Research (2025-26 benchmarks): first follow-up 5-7 business days after
+  # sending; then wait a full 7 days before the second. Never more than two.
+  first_after_hours: 120         # ~5 business days of silence
+  min_gap_hours: 168             # 7 days between follow-ups
+  max_followups: 2
+  exclude_categories:
+    - rejection
+    - offer
+    - suspicious
+
+calendar:
+  default_duration_minutes: 45
+  workday_start_hour: 10
+  workday_end_hour: 19
+  propose_slots: 3
+  reminders_minutes: [1440, 30]
+  # never accept an interview inside these windows
+  blocked_hours: []
+
+dashboard:
+  host: 127.0.0.1
+  port: 8787
+
+notifications:
+  macos_banner: true
+  log_file: logs/notifications.log

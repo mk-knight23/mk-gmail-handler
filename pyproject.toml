@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mk-gmail-handler"
-version = "0.2.0"
+version = "1.0.0"
 description = "MK Gmail Handler — autonomous recruitment communication agent for teachdeepseek@gmail.com"
 readme = "README.md"
 requires-python = ">=3.11"

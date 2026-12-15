@@ -414,7 +414,9 @@ def cmd_simulate(args) -> int:
 
 # ----------------------------------------------------------------------- main
 def main(argv: list[str] | None = None) -> int:
+    from gmail_handler import __version__ as _ver
     p = argparse.ArgumentParser(prog="gmail_handler", description="MK Gmail Handler")
+    p.add_argument("--version", action="version", version=f"MK Gmail Handler {_ver}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sp = sub.add_parser("check", help="environment + auth + db readiness")

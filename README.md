@@ -1,6 +1,6 @@
 # MK Gmail Handler
 
-**Autonomous recruitment communication agent** for `teachdeepseek@gmail.com`.
+**v1.0.0 — AI-Powered Recruitment Communication** · Autonomous recruitment communication agent for `teachdeepseek@gmail.com`.
 
 MK Gmail Handler owns everything that happens *after* you apply: it watches
 Gmail continuously, sorts every message into the right place, understands what
@@ -52,7 +52,11 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how an email becomes a reply |
 | [OPERATIONS.md](docs/OPERATIONS.md) | run, pause, debug, recover |
-| [SECURITY.md](docs/SECURITY.md) | what is protected and how |
+| [SECURITY.md](SECURITY.md) | what is protected and how |
+| [PRODUCT_BOUNDARIES.md](docs/PRODUCT_BOUNDARIES.md) | the contract with MK AutoApply |
+| [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
+| [ROADMAP.md](docs/ROADMAP.md) | what's next |
+| [RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md) | versioning and release steps |
 | [REPLY-PLAYBOOK.md](docs/REPLY-PLAYBOOK.md) | exactly what the agent writes |
 | [scripts/README.md](scripts/README.md) | which script does what |
 | [RESEARCH.md](docs/RESEARCH.md) | what the research said, and what we changed |
@@ -64,7 +68,7 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 
 | What | Where |
 |---|---|
-| Product repo (private) | https://github.com/mk-knight23/mk-gmail-handler |
+| Product repo | https://github.com/mk-knight23/mk-gmail-handler |
 | Public report site | https://mk-knight23.github.io/mk-gmail-handler/ (GitHub Pages, same repo, `docs/`) |
 | Live dashboard (tunnel) | `./scripts/launchd.sh status` prints the current URL |
 | Companion product — MK AutoApply | `/Users/mkazi/mk-autoapply` (source of the application ledger) |

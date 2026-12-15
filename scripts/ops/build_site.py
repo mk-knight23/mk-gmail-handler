@@ -26,7 +26,34 @@ TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MK Gmail Handler — recruitment report</title>
+<title>MK Gmail Handler — AI-Powered Recruitment Communication</title>
+<meta name="description" content="MK Gmail Handler — AI-powered recruitment email automation agent: recruitment email classification, contextual recruiter replies, follow-ups, resume attachments and interview scheduling.">
+<meta name="keywords" content="AI email automation, recruitment automation, Gmail agent, AI agent, email classification, recruiter replies, interview scheduling, Python, Gemini, Claude, agentic AI">
+<meta name="author" content="Kazi Musharraf">
+<link rel="canonical" href="https://mk-knight23.github.io/mk-gmail-handler/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="MK Gmail Handler — AI-Powered Recruitment Communication">
+<meta property="og:description" content="AI-powered recruitment email automation: classification, contextual recruiter replies, follow-ups and interview scheduling.">
+<meta property="og:url" content="https://mk-knight23.github.io/mk-gmail-handler/">
+<meta property="og:site_name" content="MK Gmail Handler">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MK Gmail Handler — AI-Powered Recruitment Communication">
+<meta name="twitter:description" content="AI-powered recruitment email automation: classification, contextual recruiter replies, follow-ups and interview scheduling.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MK Gmail Handler",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "macOS",
+  "description": "AI-powered recruitment email automation agent for intelligent inbox management, contextual recruiter replies, follow-ups and interview scheduling.",
+  "url": "https://mk-knight23.github.io/mk-gmail-handler/",
+  "softwareVersion": "__VERSION__",
+  "codeRepository": "https://github.com/mk-knight23/mk-gmail-handler",
+  "author": {"@type": "Person", "name": "Kazi Musharraf", "url": "https://mkazi.live/"},
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+}
+</script>
 <style>
   :root{--gold:#c9a227;--gold-2:#d4af37;--gold-deep:#8c6d1f;--ink:#1f1b10;--muted:#7a7260;
         --line:#e8dfc7;--bg:#fff;--cream:#fbf7ea;--soft:#fdf6e3}
@@ -66,10 +93,41 @@ TEMPLATE = """<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>MK Gmail Handler</h1>
-  <span id="sub">Recruitment communication report · generated __GENERATED__</span>
+  <h1>MK Gmail Handler <span style="font-size:14px;font-weight:400;color:var(--gold-deep);vertical-align:middle">v__VERSION__</span></h1>
+  <span id="sub">AI-Powered Recruitment Communication · report generated __GENERATED__</span>
 </header>
 <main>
+  <section class="intro">
+    <p><strong>MK Gmail Handler</strong> is an AI-powered recruitment email automation agent.
+    It monitors Gmail continuously, classifies every recruiter message into one of 24
+    recruitment categories, matches it to the exact job application you submitted, answers
+    from a verified knowledge base, attaches the right resume, follows up, and coordinates
+    interviews — escalating every consequential decision to a human.</p>
+    <p class="muted">Workflow: Read → Understand → Match → Reply → Follow up → Schedule → Notify</p>
+  </section>
+  <section>
+    <h2>What it does</h2>
+    <div class="grid2">
+      <ul>
+        <li><strong>Email intelligence</strong> — 24-category deterministic classifier with fraud and prompt-injection detection.</li>
+        <li><strong>Application matching</strong> — links each message to the exact application from the MK AutoApply ledger.</li>
+        <li><strong>Contextual replies</strong> — short, specific answers from a verified knowledge base (496 rules).</li>
+        <li><strong>Resume attachments</strong> — picks the right ATS-safe resume variant for the role.</li>
+      </ul>
+      <ul>
+        <li><strong>Follow-ups</strong> — scheduled cadence, capped at two, stopped after rejection.</li>
+        <li><strong>Interview coordination</strong> — proposes time slots and tracks confirmations.</li>
+        <li><strong>Safety</strong> — every send passes one policy gate; duplicate sends blocked.</li>
+        <li><strong>Human approval</strong> — salary, offers and commitments escalate to the owner.</li>
+      </ul>
+    </div>
+  </section>
+  <section>
+    <h2>How it works &amp; technology</h2>
+    <p class="muted">Python 3.11+ · SQLite · Playwright (browser Gmail over CDP) · Gmail API (OAuth) ·
+    Google Calendar · YAML config · local SQLite analytics dashboard · GitHub Pages report ·
+    launchd schedulers. The engine is lightweight: one repository, one database, no framework.</p>
+  </section>
   <div class="kpis" id="kpis"></div>
   <section><h2>Conversion funnel</h2><div id="funnel"></div></section>
   <section><h2>Interviews &amp; assessments <small id="n-i"></small></h2>
@@ -82,7 +140,14 @@ TEMPLATE = """<!DOCTYPE html>
     <section><h2>Inbox breakdown <small id="n-c"></small></h2><div id="cats"></div></section>
   </div>
 </main>
-<footer>MK Gmail Handler · static snapshot · addresses masked · <a href="https://mkazi.live/" style="color:var(--gold-deep)">mkazi.live</a></footer>
+<footer>
+  <p><strong>MK Gmail Handler v__VERSION__</strong> — AI-Powered Recruitment Communication — by
+  <a href="https://mkazi.live/" style="color:var(--gold-deep)">Kazi Musharraf</a> ·
+  <a href="https://github.com/mk-knight23/mk-gmail-handler" style="color:var(--gold-deep)">GitHub</a> ·
+  <a href="https://www.linkedin.com/in/kazi-musharraf/" style="color:var(--gold-deep)">LinkedIn</a></p>
+  <p>Release history: <strong>v1.0.0</strong> — Synchronized Product Baseline (15 Dec 2026) ·
+  prior development 0.1.0 → 0.12.0. Static sanitized snapshot · addresses masked.</p>
+</footer>
 <script>
 const DATA = __DATA__;
 const $ = s => document.querySelector(s);
@@ -144,8 +209,11 @@ def main() -> int:
             row.pop("to", None)
 
     payload = {"summary": summary, "insights": insights}
+    from gmail_handler import __version__ as _version
+
     html = TEMPLATE.replace("__DATA__", json.dumps(payload, default=str))
     html = html.replace("__GENERATED__", str(insights.get("generated_at", "")))
+    html = html.replace("__VERSION__", _version)
 
     out = ROOT / "site" / "index.html"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -156,6 +224,19 @@ def main() -> int:
     docs_out = ROOT / "docs" / "index.html"
     docs_out.write_text(html, encoding="utf-8")
     (ROOT / "docs" / ".nojekyll").write_text("", encoding="utf-8")
+
+    # SEO: robots.txt + sitemap.xml next to the page
+    page_url = "https://mk-knight23.github.io/mk-gmail-handler/"
+    robots = ("User-agent: *\nAllow: /\n\nSitemap: " + page_url + "sitemap.xml\n")
+    sitemap = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+               '  <url><loc>' + page_url + '</loc>'
+               '<lastmod>' + str(insights.get("generated_at", ""))[:10] + '</lastmod>'
+               '<changefreq>daily</changefreq><priority>1.0</priority></url>\n'
+               '</urlset>\n')
+    for d in (ROOT / "site", ROOT / "docs"):
+        (d / "robots.txt").write_text(robots, encoding="utf-8")
+        (d / "sitemap.xml").write_text(sitemap, encoding="utf-8")
 
     print(f"site written: {out} ({len(html)} bytes)")
     print(f"  applications={summary['applications_submitted']} replies={summary['sends']} "
