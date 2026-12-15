@@ -251,6 +251,29 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.10.0 — reliability fixes from the audit
+
+- **Mode bug fixed**: the scheduler honoured a stale `kv reply_mode='send'`
+  override — it now resolves `--mode` > `mode_override` > `config mode.default`
+  and deletes the legacy key on sight.
+- **Draft mode can never send**: removed the `thank_you_always_send` bypass
+  (a rejection reply is now a draft like everything else).
+- **One permission system**: hourly replies now pass `policy.decide()` before
+  any action — escalate/quarantine/dry-run actions are recorded, not sent.
+- **dry_run** returns before touching Gmail.
+- **Metrics corrected**: "Recruiter replies" now excludes automated
+  acknowledgements (187 real vs 1,148 inflated); "Submitted" excludes
+  `unknown_result_after_submit`; response rate 8.7 %, interview rate 5.9 %.
+- **Dashboard protected**: token auth (`data/dashboard.token`, 600) — cookie or
+  `?t=`; `/api/health` stays open; tunnel link printed with the token.
+- **Public report scrubbed**: recruiter names and addresses removed from the
+  GitHub Pages site (subjects/categories/dates only).
+- **Ledger auto-sync**: hourly run imports the AutoApply ledger (0.3 s,
+  idempotent): 12,245 → 21,595 applications, 2,802 submitted; threads linked
+  573 → 658.
+- **launchd install retries** bootstrap instead of aborting the loop.
+- Tests: 195 → **204**.
+
 ### 0.9.0 — threads linked to applications, scheduled site publish
 
 - `ingest.link_threads()` — matches threads to submitted applications

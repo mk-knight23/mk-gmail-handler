@@ -28,6 +28,7 @@ from gmail_handler.knowledge import KnowledgeBase                # noqa: E402
 from gmail_handler.matching import match_message                 # noqa: E402
 from gmail_handler.notify import Notifier                        # noqa: E402
 from gmail_handler.outreach import build_outreach                # noqa: E402
+from gmail_handler.policy import PolicyContext, decide as policy_decide  # noqa: E402
 from gmail_handler.reply_targeting import (evaluate, is_bounce, is_free_mail_bait)  # noqa: E402
 
 SNAPSHOT = ROOT / "data" / "hourly_snapshot.json"
@@ -117,8 +118,24 @@ def main() -> int:
         print(json.dumps({"ok": False, "halted": "paused by operator"}))
         return 0
 
-    mode = args.mode or kv_get(conn, "reply_mode") or "draft"
-    thank_you_always_send = bool(cfg.get("reply.thank_you_always_send", True))
+    # Keep applications in sync with MK AutoApply (read-only, idempotent, ~0.3 s).
+    try:
+        from gmail_handler.matching import import_ledger
+        ledger_sync = import_ledger(conn, cfg.get("paths.ledger"))
+    except Exception as exc:                              # noqa: BLE001
+        ledger_sync = {"ok": False, "error": str(exc)[:150]}
+
+    # Mode precedence: explicit CLI flag > operator override (set from the
+    # dashboard or `mkgh mode`) > config default. The legacy `reply_mode` key
+    # is ignored and removed — a stale value must never force sends.
+    if kv_get(conn, "reply_mode") is not None:
+        conn.execute("DELETE FROM kv WHERE key='reply_mode'")
+        conn.commit()
+        audit(conn, "hourly", "cleanup", "kv.reply_mode", {"reason": "removed stale override"})
+
+    mode = args.mode or kv_get(conn, "mode_override") or str(cfg.get("mode.default", "draft"))
+    if mode not in ("dry_run", "draft", "send"):
+        mode = "draft"
 
     snap = scrape(args.lookback, full=args.full)
     if not snap.get("ok"):
@@ -262,12 +279,16 @@ def main() -> int:
                      "date": date, "category": c.category,
                      "confidence": round(c.confidence, 2), "kind": elig.kind,
                      "company": m.company, "role": m.title,
+                     "matched": bool(m.matched),
+                     "match_confidence": round(float(m.confidence or 0), 2),
+                     "injection": bool(c.injection),
+                     "suspicious": list(c.suspicious_signals or []),
                      "reply_subject": reply.subject, "body": reply.body,
                      "lines": reply.lines, "reason": elig.reason})
 
     plan = plan[: args.limit]
 
-    if args.dry:
+    if args.dry or mode == "dry_run":
         print(json.dumps({"ok": True, "dry_run": True, "mode": mode,
                           "stats": stats, "plan": plan}, indent=2, default=str))
         return 0
@@ -278,9 +299,32 @@ def main() -> int:
         from gmail_handler.google.browser_mail import BrowserMailer
         with BrowserMailer(verbose=False) as mailer:
             for item in plan:
-                do_send = (mode == "send") or (
-                    item["kind"] == "thank_you" and thank_you_always_send)
-                action = "send" if do_send else "draft"
+                # Every outbound message passes the single permission engine.
+                pdec = policy_decide(PolicyContext(
+                    category=item["category"],
+                    confidence=float(item["confidence"]),
+                    mode=mode,
+                    matched=bool(item.get("matched")),
+                    match_confidence=float(item.get("match_confidence") or 0.0),
+                    injection=bool(item.get("injection")),
+                    suspicious_signals=list(item.get("suspicious") or []),
+                ), cfg)
+                item["policy"] = pdec.action
+                if pdec.action not in ("send", "draft"):
+                    stats["skipped_policy"] = stats.get("skipped_policy", 0) + 1
+                    conn.execute(
+                        """INSERT OR IGNORE INTO decisions
+                           (idempotency_key, message_id, thread_id, category, action,
+                            confidence, reasons, subject, body, status, created_at, updated_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (item["idem"], item["key"], item["key"], item["category"],
+                         pdec.action, item["confidence"],
+                         json.dumps([item["reason"], *pdec.reasons]),
+                         item["reply_subject"], item["body"], "escalated",
+                         time.time(), time.time()))
+                    conn.commit()
+                    continue
+                action = pdec.action
                 res = mailer.reply(
                     from_email=item["email"],
                     subject_hint=item["subject"],

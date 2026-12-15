@@ -6,11 +6,15 @@ Deliberately not a web framework: fewer moving parts to break at 3am.
 
 from __future__ import annotations
 
+import hmac
 import json
+import os
+import re
+import secrets
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from ..db import connect, kv_get, kv_set, audit
 
@@ -23,12 +27,15 @@ def _summary(conn) -> dict:
     q = lambda sql, *a: conn.execute(sql, a).fetchone()["c"]  # noqa: E731
     return {
         "applications_total": q("SELECT COUNT(*) c FROM applications"),
+        # Only *confirmed* submissions — uncertain results are not counted.
         "applications_submitted": q(
-            "SELECT COUNT(*) c FROM applications WHERE status IN "
-            "('submitted','applied','unknown_result_after_submit')"),
+            "SELECT COUNT(*) c FROM applications WHERE status IN ('submitted','applied')"),
+        # Genuine recruiter responses only — automated acknowledgements,
+        # spam and unrelated mail are not recruiter replies.
         "recruiter_responses": q(
             "SELECT COUNT(DISTINCT thread_id) c FROM messages "
-            "WHERE direction='in' AND category IS NOT NULL"),
+            "WHERE direction='in' AND category IS NOT NULL "
+            "AND category NOT IN ('application_acknowledgement','spam','unrelated')"),
         "positive_responses": q(
             "SELECT COUNT(*) c FROM messages WHERE category IN "
             "('positive_response','recruiter_interest')"),
@@ -49,15 +56,17 @@ def _summary(conn) -> dict:
         "sends": q("SELECT COUNT(*) c FROM send_ledger"),
         "response_rate": round(
             100.0 * (q("SELECT COUNT(DISTINCT thread_id) c FROM messages "
-                       "WHERE direction='in' AND category IS NOT NULL")
+                       "WHERE direction='in' AND category IS NOT NULL "
+                       "AND category NOT IN ('application_acknowledgement','spam','unrelated')")
                      or 0) / max(1, q("SELECT COUNT(*) c FROM applications "
-                                      "WHERE status IN ('submitted','applied','unknown_result_after_submit')")),
+                                      "WHERE status IN ('submitted','applied')")),
             1),
         "interview_rate": round(
             100.0 * (q("SELECT COUNT(*) c FROM messages WHERE category IN "
                        "('interview_invitation','interview_scheduling')") or 0)
             / max(1, q("SELECT COUNT(DISTINCT thread_id) c FROM messages "
-                       "WHERE direction='in' AND category IS NOT NULL")), 1),
+                       "WHERE direction='in' AND category IS NOT NULL "
+                       "AND category NOT IN ('application_acknowledgement','spam','unrelated')")), 1),
         "paused": kv_get(conn, "paused", "0") == "1",
         "mode": kv_get(conn, "mode_override", "") or "",
         "last_run": kv_get(conn, "last_run_at", ""),
@@ -149,18 +158,47 @@ def _approvals(conn) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def load_or_create_token(cfg) -> str:
+    """Shared dashboard secret, stored next to the DB (mode 600, gitignored)."""
+    path = Path(cfg.db_path).parent / "dashboard.token"
+    try:
+        tok = path.read_text(encoding="utf-8").strip()
+        if tok:
+            return tok
+    except FileNotFoundError:
+        pass
+    tok = secrets.token_urlsafe(24)
+    path.write_text(tok, encoding="utf-8")
+    os.chmod(path, 0o600)
+    return tok
+
+
 def make_handler(cfg):
+    TOKEN = load_or_create_token(cfg)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "RecruitDashboard/1.0"
 
         def log_message(self, fmt, *args):      # quiet by default
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str):
+        def _token_ok(self, qs: dict) -> bool:
+            supplied = (qs.get("t", [""])[0] or "").strip()
+            if not supplied:
+                supplied = (self.headers.get("X-Dashboard-Token") or "").strip()
+            if not supplied:
+                m = re.search(r"(?:^|;\s*)mkgh=([^;]+)", self.headers.get("Cookie") or "")
+                if m:
+                    supplied = m.group(1).strip()
+            return bool(supplied) and hmac.compare_digest(supplied, TOKEN)
+
+        def _send(self, code: int, body: bytes, ctype: str, *, cookie: str = ""):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(body)
 
@@ -168,12 +206,22 @@ def make_handler(cfg):
             self._send(code, json.dumps(obj, default=str).encode(), "application/json")
 
         def do_GET(self):
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if path == "/api/health":
+                return self._json({"ok": True, "ts": time.time()})
+            qs = parse_qs(parsed.query)
+            if not self._token_ok(qs):
+                return self._json({"error": "unauthorized",
+                                   "hint": "open /?t=<token> (see data/dashboard.token)"}, 401)
             conn = connect(cfg.db_path)
             try:
                 if path in ("/", "/index.html"):
                     html = (STATIC / "index.html").read_text(encoding="utf-8")
-                    self._send(200, html.encode(), "text/html; charset=utf-8")
+                    cookie = ""
+                    if qs.get("t"):
+                        cookie = f"mkgh={TOKEN}; Path=/; HttpOnly; SameSite=Lax"
+                    self._send(200, html.encode(), "text/html; charset=utf-8", cookie=cookie)
                 elif path == "/api/summary":
                     self._json(_summary(conn))
                 elif path == "/api/activity":
@@ -190,7 +238,10 @@ def make_handler(cfg):
                 conn.close()
 
         def do_POST(self):
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if not self._token_ok(parse_qs(parsed.query)):
+                return self._json({"error": "unauthorized"}, 401)
             length = int(self.headers.get("Content-Length") or 0)
             payload = json.loads(self.rfile.read(length) or b"{}")
             conn = connect(cfg.db_path)

@@ -73,12 +73,12 @@ TEMPLATE = """<!DOCTYPE html>
   <div class="kpis" id="kpis"></div>
   <section><h2>Conversion funnel</h2><div id="funnel"></div></section>
   <section><h2>Interviews &amp; assessments <small id="n-i"></small></h2>
-    <table id="t-i"><thead><tr><th>From</th><th>Subject</th><th>Type</th><th>When</th></tr></thead><tbody></tbody></table></section>
+    <table id="t-i"><thead><tr><th>Subject</th><th>Type</th><th>When</th></tr></thead><tbody></tbody></table></section>
   <section><h2>Replies sent <small id="n-r"></small></h2>
-    <table id="t-r"><thead><tr><th>To</th><th>Subject</th><th>When</th></tr></thead><tbody></tbody></table></section>
+    <table id="t-r"><thead><tr><th>Subject</th><th>When</th></tr></thead><tbody></tbody></table></section>
   <div class="grid2">
     <section><h2>Rejections received <small id="n-j"></small></h2>
-      <table id="t-j"><thead><tr><th>From</th><th>Subject</th><th>When</th></tr></thead><tbody></tbody></table></section>
+      <table id="t-j"><thead><tr><th>Subject</th><th>When</th></tr></thead><tbody></tbody></table></section>
     <section><h2>Inbox breakdown <small id="n-c"></small></h2><div id="cats"></div></section>
   </div>
 </main>
@@ -104,12 +104,12 @@ $('#kpis').innerHTML = [
   kpi('Reply rate', (S.response_rate||0)+'%'),
 ].join('');
 $('#n-i').textContent = `(${I.interviews.length})`;
-rows('#t-i', I.interviews, [r=>esc(r.from||r.from_name||''), r=>esc(r.subject||''),
+rows('#t-i', I.interviews, [r=>esc(r.subject||''),
   r=>`<span class="pill interview">${esc(r.category||'')}</span>`, r=>`<span class="muted">${esc(r.at)}</span>`]);
 $('#n-r').textContent = `(${I.replies.length})`;
-rows('#t-r', I.replies, [r=>esc(r.to||''), r=>esc(r.subject||''), r=>`<span class="muted">${esc(r.at)}</span>`]);
+rows('#t-r', I.replies, [r=>esc(r.subject||''), r=>`<span class="muted">${esc(r.at)}</span>`]);
 $('#n-j').textContent = `(${I.rejections.length})`;
-rows('#t-j', I.rejections, [r=>esc(r.from||r.from_name||''), r=>esc(r.subject||''), r=>`<span class="muted">${esc(r.at)}</span>`]);
+rows('#t-j', I.rejections, [r=>esc(r.subject||''), r=>`<span class="muted">${esc(r.at)}</span>`]);
 const F = [['Applications submitted', S.applications_submitted, ''],
   ['Recruiter replies', S.recruiter_responses, (S.response_rate||0)+'% of applications'],
   ['Interview invitations', S.interview_invitations, (S.interview_rate||0)+'% of replies'],
@@ -135,6 +135,13 @@ def main() -> int:
     conn = init_db(cfg.db_path)
     summary = _summary(conn)
     insights = _insights(conn)
+
+    # Public report: never publish recruiter identities (names or addresses).
+    for bucket in ("replies", "interviews", "rejections"):
+        for row in insights.get(bucket, []):
+            row.pop("from", None)
+            row.pop("from_name", None)
+            row.pop("to", None)
 
     payload = {"summary": summary, "insights": insights}
     html = TEMPLATE.replace("__DATA__", json.dumps(payload, default=str))

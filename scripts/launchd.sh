@@ -17,8 +17,14 @@ install_jobs() {
   for job in "${JOBS[@]}"; do
     cp "$PROJ/deploy/$job.plist" "$AGENTS/$job.plist"
     launchctl bootout "gui/$(id -u)/$job" 2>/dev/null || true
-    launchctl bootstrap "gui/$(id -u)" "$AGENTS/$job.plist"
-    echo "loaded $job"
+    # macOS occasionally refuses bootstrap right after a bootout ("Input/output
+    # error"); retry briefly instead of aborting the remaining jobs.
+    ok=0
+    for attempt in 1 2 3; do
+      if launchctl bootstrap "gui/$(id -u)" "$AGENTS/$job.plist" 2>/dev/null; then ok=1; break; fi
+      sleep 2
+    done
+    if [ "$ok" = "1" ]; then echo "loaded $job"; else echo "FAILED to load $job"; fi
   done
 }
 
@@ -40,7 +46,10 @@ status_jobs() {
     fi
   done
   URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PROJ/logs/tunnel.log" 2>/dev/null | tail -1)
-  [ -n "$URL" ] && echo "public site: $URL"
+  TOK=$(cat "$PROJ/data/dashboard.token" 2>/dev/null | tr -d "\n")
+  if [ -n "$URL" ]; then
+    if [ -n "$TOK" ]; then echo "public site: $URL/?t=$TOK"; else echo "public site: $URL"; fi
+  fi
 }
 
 case "${1:-status}" in

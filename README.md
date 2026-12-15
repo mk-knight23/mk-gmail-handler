@@ -17,12 +17,12 @@ writes to them.
 | Metric | Value |
 |---|---|
 | Applications submitted (MK AutoApply ledger) | 2,157 |
-| Recruiter responses ingested | 1,148 threads / 1,314 messages |
-| Reply rate | **53.2 %** |
-| Interview invitations | 11 |
+| Recruiter responses (genuine) | 187 threads of 1,148 |
+| Reply rate | **8.7 %** |
+| Interview invitations | 11 (5.9 % of replies) |
 | Replies sent by the agent | 27 |
 | Rejections handled | 37 |
-| Tests | **195 passing** |
+| Tests | **204 passing** |
 
 **Live**: [public report](https://mk-knight23.github.io/mk-gmail-handler-report/) ·
 health check `./.venv/bin/python mk_gmail_handler.py check`

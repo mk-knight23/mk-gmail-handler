@@ -65,9 +65,8 @@ safety:
 reply:
   # draft -> write to Gmail Drafts for review. send -> actually send.
   mode: draft
-  # Rejections are closed conversations; a short thank-you is safe to send even
-  # while other replies are in review.
-  thank_you_always_send: true
+  # Draft mode never sends. (The old "thank-you always sends" bypass was
+  # removed in 0.10.0 — a rejection reply is staged as a draft like any other.)
   max_per_run: 12
 
 followup:
