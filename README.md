@@ -29,8 +29,23 @@ MK Gmail Handler  ◀── Gmail ───────┘
       └─ escalates anything consequential to you
 ```
 
-## Status
+## Documentation
 
+Start at **[docs/README.md](docs/README.md)** — it indexes everything:
+
+| Doc | What it answers |
+|---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how an email becomes a reply |
+| [OPERATIONS.md](docs/OPERATIONS.md) | run, pause, debug, recover |
+| [SECURITY.md](docs/SECURITY.md) | what is protected and how |
+| [REPLY-PLAYBOOK.md](docs/REPLY-PLAYBOOK.md) | exactly what the agent writes |
+| [PRODUCT_FLOW.md](docs/PRODUCT_FLOW.md) | product history and current stage |
+| [scripts/README.md](scripts/README.md) | which script does what |
+| [CHANGELOG.md](docs/CHANGELOG.md) | what changed, in order |
+
+`make help` lists the one-word commands.
+
+## Status
 | Component | State |
 |---|---|
 | Classification (24 categories) | working, fixtures verified |
@@ -67,9 +82,9 @@ Operational scripts:
 
 ```bash
 ./scripts/launchd.sh install              # load hourly job + dashboard
-./.venv/bin/python scripts/build_resume_library.py   # ATS text + manifest
-./.venv/bin/python scripts/browser_inbox.py --fresh  # sweep the inbox
-./.venv/bin/python scripts/send_pending_replies.py   # send queued replies
+./.venv/bin/python scripts/setup/build_resume_library.py   # ATS text + manifest
+./.venv/bin/python scripts/ops/browser_inbox.py --fresh  # sweep the inbox
+./.venv/bin/python scripts/ops/send_pending_replies.py   # send queued replies
 ```
 
 ## Resume library
@@ -86,7 +101,7 @@ Resumes come from AutoApply (`resumes/{ai,client,support}/`) and are indexed by
 Each family ships a **Classic** (ATS-safe, attached by default) and a
 **Visual Profile** edition. `ResumeLibrary.select(role_text)` scores the role
 against each family and returns the best ATS-safe resume.
-`scripts/build_resume_library.py` writes plain-text copies to
+`scripts/setup/build_resume_library.py` writes plain-text copies to
 `data/resumes/ats/` plus `data/resumes/manifest.json`.
 
 ## Reply composition
@@ -146,9 +161,9 @@ the application ledger → reply.
 ```bash
 ./scripts/launchd.sh status
 tail -f logs/hourly.out.log
-./.venv/bin/python scripts/hourly_scan.py --dry         # plan only, no writes
-./.venv/bin/python scripts/hourly_scan.py --mode draft  # write Gmail drafts
-./.venv/bin/python scripts/hourly_scan.py --mode send   # actually send
+./.venv/bin/python scripts/ops/hourly_scan.py --dry         # plan only, no writes
+./.venv/bin/python scripts/ops/hourly_scan.py --mode draft  # write Gmail drafts
+./.venv/bin/python scripts/ops/hourly_scan.py --mode send   # actually send
 ```
 
 **Who gets a reply.** Only a real person with a human inbox. `no-reply@`,

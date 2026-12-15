@@ -86,8 +86,8 @@ Hard-won fixes (now in the `gmail-labels-and-filters` skill):
 ### Stage 5 — The reply sweep + scheduled operation
 - hourly launchd job `com.mkazi.recruitagent` (scan → classify → match → reply)
 - dashboard `com.mkazi.recruitagent.dashboard` on :8787
-- inbox sweeps (`scripts/browser_inbox.py`), pending-reply sender
-  (`scripts/send_pending_replies.py`), ledger recorder for manual sends.
+- inbox sweeps (`scripts/ops/browser_inbox.py`), pending-reply sender
+  (`scripts/ops/send_pending_replies.py`), ledger recorder for manual sends.
 
 ---
 

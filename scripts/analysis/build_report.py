@@ -5,7 +5,7 @@ import html
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 A = json.loads((ROOT / "data" / "analysis.json").read_text())
 OUT = ROOT / "data" / "recruitment_report.html"
 

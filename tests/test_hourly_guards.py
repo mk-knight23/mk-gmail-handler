@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 spec = importlib.util.spec_from_file_location(
-    "hourly_scan", ROOT / "scripts" / "hourly_scan.py")
+    "hourly_scan", ROOT / "scripts" / "ops" / "hourly_scan.py")
 hourly = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hourly)
 
@@ -62,6 +62,6 @@ def test_allows_same_person_after_cooldown(conn):
 
 def test_search_query_excludes_sent_and_drafts():
     """The scraping URL must never include Sent/Drafts/own mail."""
-    src = (ROOT / "scripts" / "hourly_scan.py").read_text()
+    src = (ROOT / "scripts" / "ops" / "hourly_scan.py").read_text()
     assert "-in%3Asent" in src, "hourly search must exclude Sent"
     assert "-in%3Adrafts" in src, "hourly search must exclude Drafts"

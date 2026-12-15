@@ -9,7 +9,7 @@
     <key>ProgramArguments</key>
     <array>
         <string>/Users/mkazi/mk-gmail-handler/.venv/bin/python</string>
-        <string>/Users/mkazi/mk-gmail-handler/scripts/hourly_scan.py</string>
+        <string>/Users/mkazi/mk-gmail-handler/scripts/ops/hourly_scan.py</string>
         <string>--mode</string>
         <string>send</string>
         <string>--lookback</string>

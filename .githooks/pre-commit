@@ -1,0 +1,5 @@
+#!/bin/bash
+# Pre-commit hook: refuse a commit that would leak a secret.
+set -e
+cd "$(dirname "$0")/.."
+bash scripts/security_check.sh
