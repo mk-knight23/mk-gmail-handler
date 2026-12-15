@@ -54,11 +54,14 @@ def scrape(lookback_hours: int, full: bool = False) -> dict:
                "%20-in%3Asent%20-in%3Adrafts%20-in%3Achats")
         maxn, pages = "150", "4"
     cmd = [
-        str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "browser_inbox.py"),
+        str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "ops" / "browser_inbox.py"),
         "--url", url, "--max", maxn, "--pages", pages, "--fresh",
         "--out", str(SNAPSHOT),
     ]
     proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0:
+        return {"ok": False, "error": f"browser_inbox exit {proc.returncode}: "
+                                      f"{(proc.stderr or proc.stdout or '')[-300:]}"}
     if not SNAPSHOT.exists():
         return {"ok": False, "error": (proc.stderr or proc.stdout or "")[-400:]}
     return json.loads(SNAPSHOT.read_text())
