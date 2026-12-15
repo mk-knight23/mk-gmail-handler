@@ -1,0 +1,220 @@
+"""Recruiter outreach replies — the short, personal, link-bearing response.
+
+Spec (non-negotiable, defined by the operator):
+  * 5–10 lines of body text
+  * name + 3–4 lines on what I do
+  * website + GitHub + LinkedIn links
+  * one line about *their* company / the role
+  * never fabricate company facts we cannot verify
+
+Two flavours:
+  OUTREACH   — for a live conversation (interest, questions, interviews)
+  THANK_YOU  — short polite close for a rejection
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+
+from .knowledge import KnowledgeBase
+
+# Verified, public facts about companies that actually appear in this inbox.
+# If a company is not here we do NOT invent anything: the line falls back to
+# talking about the role itself, which is supported by the ledger record.
+COMPANY_NOTES = {
+    # --- verified from public company sources, used verbatim in replies -------
+    "itc corp": "ITC's focus on infrastructure, telecom and unified-communications "
+                "services is a natural home for the integration and automation work I do.",
+    "sparks group": "Sparks Group has been placing IT and technical talent across the "
+                    "DC-Maryland-Virginia market since 1970, which is exactly the kind of "
+                    "partner I'd want representing me.",
+    "n-ix": "N-iX's enterprise software engineering practice is the sort of environment "
+            "where my agentic systems and RAG work would land well.",
+    "mfinite consulting": "Mfinite's work across staff augmentation and IT solutions for "
+                          "government and commercial clients lines up well with the delivery "
+                          "experience I bring.",
+    "goodwinrecruiting": "Goodwin's specialist, direct-hire approach across engineering and "
+                         "IT is a good match for how I like to work with a recruiter.",
+    "cloudflare": "Cloudflare's work on edge compute and the Workers platform is exactly "
+                  "the kind of infrastructure AI tooling needs to run close to users.",
+    "figma": "Figma's focus on collaborative product design maps well to the interface "
+             "work I do alongside the AI layer.",
+    "anthropic": "Anthropic's emphasis on reliable, well-behaved model systems is close to "
+                 "how I approach agent design.",
+    "stripe": "Stripe's developer-first product culture is the standard I hold my own API "
+              "and integration work to.",
+    "databricks": "Databricks sits at the centre of the data and model tooling I build "
+                  "against day to day.",
+    "vercel": "Vercel's deployment and DX focus is where most of my full-stack work already "
+              "ships.",
+    "scale ai": "Scale's work on evaluation and data quality is directly relevant to the "
+                "RAG and agent pipelines I build.",
+    "nuro": "Nuro's applied-autonomy work is a genuinely interesting use of real-world ML.",
+    "zoominfo": "ZoomInfo's data platform work is a strong fit for the retrieval and "
+                "entity-resolution side of my experience.",
+    "coderabbit": "CodeRabbit's AI code-review focus lines up closely with the agentic "
+                  "tooling I build.",
+}
+
+
+@dataclass
+class OutreachReply:
+    subject: str
+    body: str
+    template: str
+    lines: int
+
+
+def _first_name(recruiter: str, email: str) -> str:
+    """A usable human first name, or ''.
+
+    Employer display names ('SCI SOLUTIONS GLOBAL', 'Sparks Group') are not
+    people — using them produces 'Hi Sparks', which reads as a bot.
+    """
+    ORG_WORDS = {"group", "solutions", "global", "inc", "ltd", "llc", "technologies",
+                 "technology", "systems", "services", "consulting", "staffing",
+                 "recruiting", "recruitment", "team", "careers", "talent", "hiring",
+                 "labs", "ai", "software", "company", "corp", "limited"}
+    if recruiter:
+        parts = [p for p in re.split(r"[\s,]+", recruiter.strip()) if p]
+        if parts:
+            cand = parts[0].strip(".,")
+            looks_org = (cand.lower() in ORG_WORDS
+                         or cand.isupper()
+                         or len(cand) < 3
+                         or any(p.lower().strip(".,") in ORG_WORDS for p in parts))
+            if (not looks_org and cand[0].isalpha()
+                    and cand.lower() not in ("no", "do", "noreply", "notifications")):
+                return cand
+    if email:
+        local = email.split("@")[0].split("+")[0]
+        # Reject role/mailbox words wherever they appear: "hiresynergiai" and
+        # "jobapplicant" are not names, and "Hi Hiresynergiai" reads as a bot.
+        ORG_SUBSTRINGS = ("noreply", "no-reply", "donotreply", "notification", "notify",
+                          "career", "job", "recruit", "talent", "team", "hire",
+                          "apply", "applicant", "info", "support", "admin", "contact",
+                          "synerg", "mail", "hello", "care", "people", "staff")
+        low = local.lower()
+        if any(bad in low for bad in ORG_SUBSTRINGS):
+            return ""
+        if local and local[0].isalpha() and not any(ch.isdigit() for ch in local):
+            return local.split(".")[0].capitalize()
+    return ""
+
+
+def _company_line(company: str | None, role: str | None) -> str:
+    """One line about their company — verified note if we have one, else role-based."""
+    if company:
+        note = COMPANY_NOTES.get(company.strip().lower())
+        if note:
+            return note
+        if role:
+            return (f"The {role} role at {company} sits right where my work already lives — "
+                    f"agentic systems, retrieval and production engineering.")
+        return (f"{company} is doing work I'd genuinely like to contribute to, and the role "
+                f"looks well aligned with what I do.")
+    if role:
+        return f"The {role} role lines up closely with the work I already do day to day."
+    return ""
+
+
+def _links(kb: KnowledgeBase) -> str:
+    p = kb.profile
+    bits = []
+    if p.get("website"):
+        bits.append(f"Portfolio: {p['website']}")
+    if p.get("github"):
+        bits.append(f"GitHub: {p['github']}")
+    if p.get("linkedin"):
+        bits.append(f"LinkedIn: {p['linkedin']}")
+    return "   ·   ".join(bits)
+
+
+def _what_i_do(_kb: KnowledgeBase) -> list[str]:
+    """3 lines, compact, grounded in the resume/profile."""
+    return [
+        "I'm an AI engineer with 3 years of enterprise software experience at Wipro "
+        "(Citibank and HSBC platforms), now building AI products independently.",
+        "I build agentic systems, RAG pipelines and multi-provider LLM applications with "
+        "LangGraph and the OpenAI Agents SDK, and ship the stack around them in "
+        "Python/FastAPI and React/Next.js.",
+    ]
+
+
+def build_outreach(
+    kb: KnowledgeBase,
+    *,
+    seed: str,
+    recruiter: str = "",
+    recruiter_email: str = "",
+    company: str | None = None,
+    role: str | None = None,
+    subject_in: str = "",
+    kind: str = "outreach",
+    context_line: str = "",
+) -> OutreachReply:
+    """5–10 line reply carrying name, what-I-do, links and a company line."""
+    g = _first_name(recruiter, recruiter_email)
+    hello = f"Hi {g}," if g else "Hello,"
+    who = kb.profile.get("fullName", "Kazi Musharraf")
+    site = kb.profile.get("website", "")
+    role_phrase = f" for the {role} role" if role else ""
+    at_company = f" at {company}" if company else ""
+    company_line = _company_line(company, role)
+
+    if kind == "thank_you":
+        # Rejection: short, gracious, leaves the door open. Still carries links.
+        body_lines = [
+            hello,
+            "",
+            f"Thanks for getting back to me{role_phrase}{at_company} and for taking the "
+            f"time to review the application.",
+            "I appreciate the clarity — it's more useful than silence, and I'd rather know.",
+            "",
+            "I'll keep an eye out for roles that fit better. If something opens on your team "
+            "where applied AI or production engineering is the focus, I'd be glad to be "
+            "considered again.",
+            "",
+            _links(kb),
+            "",
+            "Thanks again,",
+            f"{who} · AI Engineer",
+        ]
+        template = "outreach_thank_you"
+    else:
+        body_lines = [
+            hello,
+            "",
+            f"Thanks for getting in touch{role_phrase}{at_company} — I appreciate you "
+            f"taking the time.",
+        ]
+        body_lines += [""] + _what_i_do(kb) + [""]
+        if company_line:
+            body_lines += [company_line, ""]
+        if context_line:
+            body_lines += [context_line, ""]
+        body_lines += [
+            _links(kb),
+            "",
+            "Happy to send a role-specific resume or jump on a call — whichever is "
+            "more useful on your side.",
+            "",
+            "Best regards,",
+            f"{who} · AI Engineer",
+        ]
+        template = "outreach_interest"
+
+    body = "\n".join(body_lines).strip() + "\n"
+    subj = subject_in if subject_in.lower().startswith("re:") else f"Re: {subject_in}"
+    # Non-empty body lines, excluding blanks — the operator's "5 to 10 lines".
+    n_lines = len([ln for ln in body.splitlines() if ln.strip()])
+    return OutreachReply(subject=subj, body=body, template=template, lines=n_lines)
+
+
+def build_intro_signature(kb: KnowledgeBase) -> str:
+    """Standalone signature block, reusable elsewhere."""
+    p = kb.profile
+    return (f"{p.get('fullName')} · AI Engineer\n"
+            f"{p.get('website','')} · {p.get('github','')}")

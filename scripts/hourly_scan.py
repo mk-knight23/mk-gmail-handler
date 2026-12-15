@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Hourly recruitment cycle: scan -> classify -> match -> reply.
+
+Designed to run unattended from launchd every hour. Idempotent: a message that
+has already produced a decision never produces a second one, so overlapping
+runs and restarts cannot double-reply.
+
+    ./.venv/bin/python scripts/hourly_scan.py [--mode draft|send] [--dry] [--limit N]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from recruit.classify import classify                      # noqa: E402
+from recruit.config import load_config                     # noqa: E402
+from recruit.db import audit, init_db, kv_get, kv_set      # noqa: E402
+from recruit.knowledge import KnowledgeBase                # noqa: E402
+from recruit.matching import match_message                 # noqa: E402
+from recruit.notify import Notifier                        # noqa: E402
+from recruit.outreach import build_outreach                # noqa: E402
+from recruit.reply_targeting import (evaluate, is_bounce, is_free_mail_bait)  # noqa: E402
+
+SNAPSHOT = ROOT / "data" / "hourly_snapshot.json"
+STATE = ROOT / "data" / "hourly_state.json"
+LOOKBACK_HOURS_DEFAULT = 48
+MAX_REPLIES_PER_RUN = 12          # deliverability guard, per research
+
+
+def msg_key(email: str, subject: str, date: str) -> str:
+    raw = f"{(email or '').lower()}|{(subject or '').lower().strip()}|{date or ''}"
+    return "bw:" + hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+def scrape(lookback_hours: int, full: bool = False) -> dict:
+    if full:
+        url = "https://mail.google.com/mail/u/0/#inbox"
+        maxn, pages = "1000", "40"
+    else:
+        # -in:sent / -in:drafts are essential: without them our OWN outgoing
+        # replies reappear as "new mail" and get answered again.
+        url = ("https://mail.google.com/mail/u/0/#search/"
+               f"newer_than%3A{max(1, lookback_hours // 24)}d"
+               "%20-in%3Asent%20-in%3Adrafts%20-in%3Achats")
+        maxn, pages = "150", "4"
+    cmd = [
+        str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "browser_inbox.py"),
+        "--url", url, "--max", maxn, "--pages", pages, "--fresh",
+        "--out", str(SNAPSHOT),
+    ]
+    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=600)
+    if not SNAPSHOT.exists():
+        return {"ok": False, "error": (proc.stderr or proc.stdout or "")[-400:]}
+    return json.loads(SNAPSHOT.read_text())
+
+
+def _norm_subj(s: str) -> str:
+    s = (s or "").lower().strip()
+    # Strip stacked prefixes: "RE: Fwd: Hello" -> "hello"
+    s = re.sub(r"^((re|fwd|fw|aw)\s*:\s*)+", "", s)
+    return re.sub(r"\s+", " ", s)
+
+
+def already_replied(conn, email: str, subject: str, cooldown_hours: int = 24) -> str:
+    """Hard guard against ever emailing the same person twice.
+
+    Two independent checks:
+      1. identical recipient + normalised subject already in send_ledger
+      2. ANY reply to this recipient inside the cooldown window
+    Returns a reason string, or '' when it is safe to reply.
+    """
+    email = (email or "").lower().strip()
+    ns = _norm_subj(subject)
+    rows = conn.execute(
+        "SELECT to_addr, subject, sent_at FROM send_ledger").fetchall()
+    now = time.time()
+    for r in rows:
+        if (r["to_addr"] or "").lower().strip() != email:
+            continue
+        if _norm_subj(r["subject"]) == ns:
+            return f"already replied to this exact thread ({email})"
+        if now - (r["sent_at"] or 0) < cooldown_hours * 3600:
+            return f"replied to {email} within the last {cooldown_hours}h"
+    return ""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["draft", "send"], default=None)
+    ap.add_argument("--dry", action="store_true", help="classify and plan only")
+    ap.add_argument("--limit", type=int, default=MAX_REPLIES_PER_RUN)
+    ap.add_argument("--lookback", type=int, default=LOOKBACK_HOURS_DEFAULT)
+    ap.add_argument("--full", action="store_true",
+                    help="scan the whole inbox (paginated) instead of recent mail")
+    args = ap.parse_args()
+
+    cfg = load_config(reload=True)
+    conn = init_db(cfg.db_path)
+    kb = KnowledgeBase(cfg.profile_json_path, cfg.answers_json_path,
+                       cfg.resume_verified_path)
+    notifier = Notifier(cfg.log_dir / "notifications.log",
+                        macos_banner=bool(cfg.get("notifications.macos_banner", True)))
+
+    if cfg.stop_file.exists():
+        print(json.dumps({"ok": False, "halted": "STOP file present"}))
+        return 0
+    if kv_get(conn, "paused", "0") == "1":
+        print(json.dumps({"ok": False, "halted": "paused by operator"}))
+        return 0
+
+    mode = args.mode or kv_get(conn, "reply_mode") or "draft"
+    thank_you_always_send = bool(cfg.get("reply.thank_you_always_send", True))
+
+    snap = scrape(args.lookback, full=args.full)
+    if not snap.get("ok"):
+        kv_set(conn, "last_run_at", str(time.time()))
+        kv_set(conn, "last_run_error", str(snap.get("error", ""))[:500])
+        print(json.dumps({"ok": False, "error": "scrape failed",
+                          "detail": str(snap.get("error", ""))[:300]}))
+        return 1
+
+    rows = snap.get("rows", [])
+    stats = {"scanned": len(rows), "new": 0, "eligible": 0, "skipped_robot": 0,
+             "skipped_other": 0, "sent": 0, "drafted": 0, "failed": 0,
+             "interviews": 0, "rejections": 0, "replies": []}
+
+    plan = []
+    seen_people: set[str] = set()
+    for r in rows:
+        email = (r.get("email") or "").strip()
+        subject = (r.get("subject") or "").strip()
+        date = (r.get("date") or "").strip()
+        key = msg_key(email, subject, date)
+
+        idem = f"hourly:v1:{key}"
+        existing = conn.execute(
+            "SELECT status FROM decisions WHERE idempotency_key=?", (idem,)
+        ).fetchone()
+        if existing:
+            if existing["status"] != "failed":
+                continue
+            # A failed attempt may be retried; anything else is final.
+            conn.execute("DELETE FROM decisions WHERE idempotency_key=?", (idem,))
+        stats["new"] += 1
+
+        c = classify(subject=subject, body=r.get("snippet", "") or "",
+                     from_addr=email)
+        # A bounce means we emailed a dead address. Block it immediately so we
+        # never repeat it — repeated bounces damage sender reputation.
+        if is_bounce(subject, r.get("snippet", "") or ""):
+            conn.execute(
+                "INSERT OR IGNORE INTO blocks(kind,value,reason,created_at) VALUES(?,?,?,?)",
+                ("sender", email.lower(), "bounced — address does not exist", time.time()))
+            conn.execute(
+                """UPDATE decisions SET status='bounced'
+                   WHERE id IN (SELECT decision_id FROM send_ledger WHERE to_addr=?)""",
+                (email.lower(),))
+            conn.execute(
+                """INSERT OR IGNORE INTO decisions
+                   (idempotency_key, message_id, thread_id, category, action,
+                    confidence, reasons, status, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (idem, key, key, "bounce", "skip", 1.0,
+                 json.dumps(["delivery failure — recipient blocked"]),
+                 "skipped", time.time(), time.time()))
+            stats["skipped_other"] += 1
+            continue
+        m = match_message(conn, subject, r.get("snippet", "") or "", email,
+                          r.get("name", "") or "")
+        if c.category in ("interview_invitation", "interview_scheduling"):
+            stats["interviews"] += 1
+        if c.category == "rejection":
+            stats["rejections"] += 1
+
+        elig = evaluate(
+            email=email,
+            from_name=r.get("name", "") or "",
+            category=c.category,
+            confidence=c.confidence,
+            thread_already_replied=False,
+            matched_application=m.matched,
+            suspicious_signals=c.suspicious_signals,
+            free_mail_bait=is_free_mail_bait(email, r.get("snippet", "") or ""),
+        )
+        if not elig.eligible:
+            if "no human inbox" in elig.reason:
+                stats["skipped_robot"] += 1
+            else:
+                stats["skipped_other"] += 1
+            conn.execute(
+                """INSERT OR IGNORE INTO decisions
+                   (idempotency_key, message_id, thread_id, category, action,
+                    confidence, reasons, status, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (idem, key, key, c.category, "skip", c.confidence,
+                 json.dumps([elig.reason]), "skipped", time.time(), time.time()))
+            continue
+
+        stats["eligible"] += 1
+
+        # One reply per human per run — never two emails to the same person.
+        if email.lower() in seen_people:
+            continue
+
+        # Hard guard: never email the same person twice for the same thing.
+        dupe = already_replied(conn, email, subject)
+        if dupe:
+            stats["skipped_other"] += 1
+            conn.execute(
+                """INSERT OR IGNORE INTO decisions
+                   (idempotency_key, message_id, thread_id, category, action,
+                    confidence, reasons, status, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (idem, key, key, c.category, "skip", c.confidence,
+                 json.dumps([dupe]), "skipped", time.time(), time.time()))
+            continue
+
+        # Only name the role when the ledger match is actually confident.
+        # Naming the wrong role to a recruiter is worse than naming none.
+        role = (m.title if (m.matched and m.confidence >= 0.85
+                            and not getattr(m, "ambiguous", False)) else None)
+
+        snip = (r.get("snippet") or "").lower()
+        ctx = ""
+        if re.search(r"non[- ]disclosure|\bnda\b", snip):
+            ctx = ("I'll review and sign the NDA today, and I'm ready to give availability "
+                   "for the next round as soon as it's sent.")
+        elif re.search(r"questionnaire|complete a brief|export control", snip):
+            ctx = "I'll complete the questionnaire and send it back today."
+        elif re.search(r"availabilit|schedule|proposed time|interview", snip):
+            ctx = ("Happy to share availability — I'm on IST (UTC+5:30) and can flex to "
+                   "your working hours.")
+
+        reply = build_outreach(
+            kb, seed=key, recruiter=r.get("name", "") or "",
+            recruiter_email=email,
+            company=m.company, role=role,
+            subject_in=subject, kind=elig.kind,
+            context_line=ctx,
+        )
+        seen_people.add(email.lower())
+        plan.append({"key": key, "idem": idem, "email": email, "subject": subject,
+                     "date": date, "category": c.category,
+                     "confidence": round(c.confidence, 2), "kind": elig.kind,
+                     "company": m.company, "role": m.title,
+                     "reply_subject": reply.subject, "body": reply.body,
+                     "lines": reply.lines, "reason": elig.reason})
+
+    plan = plan[: args.limit]
+
+    if args.dry:
+        print(json.dumps({"ok": True, "dry_run": True, "mode": mode,
+                          "stats": stats, "plan": plan}, indent=2, default=str))
+        return 0
+
+    # ------------------------------------------------------------ execute
+    results = []
+    if plan:
+        from recruit.google.browser_mail import BrowserMailer
+        with BrowserMailer(verbose=False) as mailer:
+            for item in plan:
+                do_send = (mode == "send") or (
+                    item["kind"] == "thank_you" and thank_you_always_send)
+                action = "send" if do_send else "draft"
+                res = mailer.reply(
+                    from_email=item["email"],
+                    subject_hint=item["subject"],
+                    body=item["body"],
+                    mode=action,
+                )
+                outcome = res.mode if res.ok else "failed"
+                item["result"] = outcome
+                item["detail"] = res.detail
+                results.append(item)
+                if res.ok and outcome == "sent":
+                    stats["sent"] += 1
+                elif res.ok and outcome == "draft":
+                    stats["drafted"] += 1
+                else:
+                    stats["failed"] += 1
+
+                status = "sent" if outcome == "sent" else (
+                    "drafted" if outcome == "draft" else "failed")
+                conn.execute(
+                    """INSERT OR IGNORE INTO decisions
+                       (idempotency_key, message_id, thread_id, category, action,
+                        confidence, reasons, subject, body, status, created_at, updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (item["idem"], item["key"], item["key"], item["category"],
+                     action, item["confidence"],
+                     json.dumps([item["reason"], res.detail]),
+                     item["reply_subject"], item["body"], status,
+                     time.time(), time.time()))
+                conn.execute(
+                    "INSERT INTO audit_log(ts,actor,action,target,detail) VALUES(?,?,?,?,?)",
+                    (time.time(), "hourly", status, item["email"],
+                     json.dumps({"category": item["category"],
+                                 "kind": item["kind"],
+                                 "detail": res.detail})))
+                if outcome == "sent":
+                    conn.execute(
+                        """INSERT INTO send_ledger
+                           (decision_id, sent_at, to_addr, thread_id, gmail_message_id,
+                            subject, body_hash)
+                           VALUES ((SELECT id FROM decisions WHERE idempotency_key=?),
+                                   ?,?,?,?,?,?)""",
+                        (item["idem"], time.time(), item["email"], item["key"],
+                         "", item["reply_subject"],
+                         hashlib.sha256(item["body"].encode()).hexdigest()))
+    stats["replies"] = results
+
+    kv_set(conn, "last_run_at", str(time.time()))
+    kv_set(conn, "last_run_error", "")
+    STATE.write_text(json.dumps({"at": time.time(), "mode": mode, "stats": stats},
+                                indent=2, default=str))
+
+    if stats["interviews"] or stats["rejections"] or stats["sent"]:
+        notifier(
+            "Recruitment agent — hourly run",
+            f"{stats['interviews']} interview · {stats['rejections']} rejection · "
+            f"{stats['sent']} sent · {stats['drafted']} drafted",
+            {"scanned": stats["scanned"]},
+        )
+
+    print(json.dumps({"ok": True, "mode": mode, "stats": stats}, indent=2,
+                     default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

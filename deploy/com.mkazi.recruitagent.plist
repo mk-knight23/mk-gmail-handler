@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.mkazi.recruitagent</string>
+
+    <!-- Hourly recruitment cycle: scan Gmail -> classify -> match -> reply. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/mkazi/mk-recruitment-agent/.venv/bin/python</string>
+        <string>/Users/mkazi/mk-recruitment-agent/scripts/hourly_scan.py</string>
+        <string>--mode</string>
+        <string>send</string>
+        <string>--lookback</string>
+        <string>48</string>
+        <string>--limit</string>
+        <string>10</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/mkazi/mk-recruitment-agent</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+
+    <!-- Scan and reply every hour. Polling is the reliable fallback; Pub/Sub
+         push can be layered on later without changing the pipeline. -->
+    <key>StartInterval</key>
+    <integer>3600</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/mkazi/mk-recruitment-agent/logs/hourly.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/mkazi/mk-recruitment-agent/logs/hourly.err.log</string>
+</dict>
+</plist>

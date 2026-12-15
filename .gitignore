@@ -1,0 +1,30 @@
+# --- secrets -----------------------------------------------------------
+google_client_secret.json
+*.pem
+*.key
+.env
+.env.*
+secrets/
+
+# --- runtime data ------------------------------------------------------
+data/
+logs/
+*.db
+*.sqlite3
+*.log
+
+# --- python ------------------------------------------------------------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- os / editor -------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
+*.swp

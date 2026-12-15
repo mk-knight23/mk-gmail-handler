@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MK Recruitment Intelligence</title>
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14171c; --panel2:#1a1e25; --line:#262b33;
+    --fg:#e8ecf1; --muted:#8b95a3; --accent:#4ade80; --warn:#fbbf24; --bad:#f87171;
+    --info:#60a5fa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
+  header{padding:22px 28px;border-bottom:1px solid var(--line);display:flex;
+         align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+  h1{font-size:17px;margin:0;letter-spacing:-.01em}
+  h1 span{color:var(--muted);font-weight:400;margin-left:10px;font-size:13px}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button{background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+         padding:7px 13px;border-radius:7px;cursor:pointer;font-size:13px;font-family:inherit}
+  button:hover{border-color:#3a4250;background:#20252d}
+  button.primary{border-color:#2d5a3d;background:#12301f;color:#8ef0b0}
+  button.danger{border-color:#5a2d2d;background:#301414;color:#f8a5a5}
+  main{padding:22px 28px;max-width:1200px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:26px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .k{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .card .v{font-size:24px;font-weight:600;margin-top:6px;font-variant-numeric:tabular-nums}
+  .card.hi .v{color:var(--accent)} .card.warn .v{color:var(--warn)} .card.bad .v{color:var(--bad)}
+  section{margin-bottom:26px}
+  section h2{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);
+             margin:0 0 10px;font-weight:600}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:10px;overflow:hidden}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+  tr:last-child td{border-bottom:none}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;
+        background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+  .pill.sent{color:#8ef0b0;border-color:#2d5a3d;background:#12301f}
+  .pill.draft,.pill.drafted,.pill.draft_ready{color:#93c5fd;border-color:#2d4a6b;background:#12202f}
+  .pill.escalate,.pill.quarantine,.pill.hold{color:#fcd34d;border-color:#5c4a1a;background:#2a2310}
+  .pill.ignore,.pill.spam,.pill.already_processed{color:var(--muted)}
+  .pill.send_failed,.pill.rate_limited,.pill.duplicate_blocked{color:#f8a5a5;border-color:#5a2d2d}
+  .muted{color:var(--muted)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .empty{color:var(--muted);padding:16px;background:var(--panel);border:1px dashed var(--line);border-radius:10px}
+  pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c8d2de}
+  .banner{padding:10px 14px;border-radius:8px;margin-bottom:18px;font-size:13px;
+          background:#2a2310;border:1px solid #5c4a1a;color:#fcd34d}
+  .banner.ok{background:#12301f;border-color:#2d5a3d;color:#8ef0b0}
+</style>
+</head>
+<body>
+<header>
+  <h1>MK Recruitment Intelligence <span id="status-line">loading…</span></h1>
+  <div class="controls">
+    <button id="btn-pause" class="danger">Pause automation</button>
+    <button id="btn-resume" class="primary">Resume</button>
+    <button data-mode="dry_run">Dry run</button>
+    <button data-mode="draft">Draft only</button>
+    <button data-mode="send">Live send</button>
+    <button id="btn-refresh">Refresh</button>
+  </div>
+</header>
+
+<main>
+  <div id="banner"></div>
+
+  <div class="grid" id="cards"></div>
+
+  <section>
+    <h2>Pending approvals</h2>
+    <div id="approvals"></div>
+  </section>
+
+  <section>
+    <h2>Recent activity</h2>
+    <div id="activity"></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls)e.className=cls;
+  if(text!==undefined)e.textContent=text; return e; }
+
+async function api(path, opts){ const r=await fetch(path, opts); return r.json(); }
+
+function renderCards(s){
+  const cards=[
+    ['Applications', s.applications_submitted, 'hi'],
+    ['Recruiter replies', s.recruiter_responses, ''],
+    ['Positive', s.positive_responses, 'hi'],
+    ['Interview invites', s.interview_invitations, 'hi'],
+    ['Confirmed', s.interviews_confirmed, 'hi'],
+    ['Assessments', s.assessments, 'warn'],
+    ['Offers', s.offers, 'warn'],
+    ['Rejections', s.rejections, ''],
+    ['Follow-ups due', s.followups_due, ''],
+    ['Needs approval', s.needs_approval, s.needs_approval>0?'warn':''],
+    ['Sent', s.sends, ''],
+    ['Failures', s.failures, s.failures>0?'bad':''],
+  ];
+  const box=$('#cards'); box.innerHTML='';
+  for(const [k,v,cls] of cards){
+    const c=el('div','card '+(cls||''));
+    c.appendChild(el('div','k',k));
+    c.appendChild(el('div','v', v==null?'—':v));
+    box.appendChild(c);
+  }
+}
+
+function renderBanner(s){
+  const b=$('#banner'); b.innerHTML='';
+  if(s.paused){ b.className='banner'; b.textContent='Automation is PAUSED. Nothing will be sent or drafted.'; }
+  else if(s.mode==='send'){ b.className='banner ok';
+    b.textContent='Mode: LIVE SEND — routine categories may be answered automatically. Sensitive items still require approval.'; }
+  else if(s.mode==='dry_run'){ b.className='banner';
+    b.textContent='Mode: DRY RUN — classify and record only. No drafts, no sends.'; }
+  else { b.className='banner ok';
+    b.textContent='Mode: DRAFT ONLY — replies are written as Gmail drafts for review. Nothing is sent.'; }
+  $('#status-line').textContent = `mode=${s.mode||'config default'} · last run ${s.last_run?new Date(s.last_run*1000).toLocaleString():'never'}`;
+}
+
+function renderApprovals(rows){
+  const box=$('#approvals'); box.innerHTML='';
+  if(!rows.length){ box.appendChild(el('div','empty','Nothing waiting on you.')); return; }
+  for(const r of rows){
+    const d=el('div','card'); d.style.marginBottom='10px';
+    const head=el('div','row');
+    head.appendChild(el('strong',null, (r.company||r.from_addr||'unknown')+' · '+r.category));
+    head.appendChild(el('span','pill escalate', r.reason||'review'));
+    d.appendChild(head);
+    const meta=el('div','muted');
+    meta.style.fontSize='12px'; meta.style.margin='6px 0';
+    meta.textContent=`from ${r.from_name||''} <${r.from_addr||''}> · decision #${r.decision_id}`;
+    d.appendChild(meta);
+    if(r.subject){ d.appendChild(el('div',null,'Subject: '+r.subject)); }
+    const pre=el('pre'); pre.textContent=(r.body||'').slice(0,1200); d.appendChild(pre);
+    const acts=el('div','row'); acts.style.marginTop='10px';
+    const b1=el('button','primary','Mark approved'); const b2=el('button','danger','Reject');
+    b1.onclick=()=>resolve(r.decision_id,'approve'); b2.onclick=()=>resolve(r.decision_id,'reject');
+    acts.append(b1,b2); d.appendChild(acts);
+    box.appendChild(d);
+  }
+}
+
+function renderActivity(rows){
+  const box=$('#activity'); box.innerHTML='';
+  if(!rows.length){ box.appendChild(el('div','empty','No activity yet.')); return; }
+  const t=el('table');
+  const thead=el('thead'); const hr=el('tr');
+  ['When','Company','Category','Intent','Outcome','Subject'].forEach(h=>hr.appendChild(el('th',null,h)));
+  thead.appendChild(hr); t.appendChild(thead);
+  const tb=el('tbody');
+  for(const r of rows){
+    const tr=el('tr');
+    tr.appendChild(el('td','muted', new Date(r.created_at*1000).toLocaleString()));
+    tr.appendChild(el('td',null, r.company||'—'));
+    tr.appendChild(el('td',null, r.category||'—'));
+    tr.appendChild(el('td',null, r.action||'—'));
+    const st=el('td'); st.appendChild(el('span','pill '+(r.status||''), r.status||'—')); tr.appendChild(st);
+    tr.appendChild(el('td','muted',(r.subject||'').slice(0,60)));
+    tb.appendChild(tr);
+  }
+  t.appendChild(tb); box.appendChild(t);
+}
+
+async function resolve(id, resolution){
+  await api('/api/approvals/resolve',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({decision_id:id,resolution})});
+  refresh();
+}
+
+async function control(action, value){
+  await api('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action,value})});
+  refresh();
+}
+
+async function refresh(){
+  const [s,a,p]=await Promise.all([api('/api/summary'),api('/api/activity'),api('/api/approvals')]);
+  renderCards(s); renderBanner(s); renderActivity(a); renderApprovals(p);
+}
+
+$('#btn-pause').onclick=()=>control('pause');
+$('#btn-resume').onclick=()=>control('resume');
+$('#btn-refresh').onclick=refresh;
+document.querySelectorAll('[data-mode]').forEach(b=>{
+  b.onclick=()=>control('mode', b.dataset.mode);
+});
+
+refresh();
+setInterval(refresh, 20000);
+</script>
+</body>
+</html>

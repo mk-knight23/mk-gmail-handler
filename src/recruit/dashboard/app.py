@@ -1,0 +1,170 @@
+"""Lightweight dashboard — standard library only, bound to localhost.
+
+Read-only views plus three operator switches (pause/resume, mode, approvals).
+Deliberately not a web framework: fewer moving parts to break at 3am.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from ..db import connect, kv_get, kv_set, audit
+
+STATIC = Path(__file__).resolve().parent / "static"
+
+
+def _summary(conn) -> dict:
+    q = lambda sql, *a: conn.execute(sql, a).fetchone()["c"]  # noqa: E731
+    return {
+        "applications_total": q("SELECT COUNT(*) c FROM applications"),
+        "applications_submitted": q(
+            "SELECT COUNT(*) c FROM applications WHERE status IN "
+            "('submitted','applied','unknown_result_after_submit')"),
+        "recruiter_responses": q(
+            "SELECT COUNT(DISTINCT thread_id) c FROM messages "
+            "WHERE direction='in' AND category IS NOT NULL"),
+        "positive_responses": q(
+            "SELECT COUNT(*) c FROM messages WHERE category IN "
+            "('positive_response','recruiter_interest')"),
+        "interview_invitations": q(
+            "SELECT COUNT(*) c FROM messages WHERE category IN "
+            "('interview_invitation','interview_scheduling')"),
+        "interviews_confirmed": q(
+            "SELECT COUNT(*) c FROM messages WHERE category='interview_confirmation'"),
+        "assessments": q("SELECT COUNT(*) c FROM assessments"),
+        "offers": q("SELECT COUNT(*) c FROM offers"),
+        "rejections": q("SELECT COUNT(*) c FROM messages WHERE category='rejection'"),
+        "followups_due": q(
+            "SELECT COUNT(*) c FROM threads WHERE status='open' AND "
+            "followups_sent < 2"),
+        "needs_approval": q(
+            "SELECT COUNT(*) c FROM approvals WHERE resolved_at IS NULL"),
+        "failures": q(
+            "SELECT COUNT(*) c FROM decisions WHERE status LIKE '%fail%'"),
+        "sends": q("SELECT COUNT(*) c FROM send_ledger"),
+        "paused": kv_get(conn, "paused", "0") == "1",
+        "mode": kv_get(conn, "mode_override", "") or "",
+        "last_run": kv_get(conn, "last_run_at", ""),
+    }
+
+
+def _activity(conn, limit: int = 40) -> list[dict]:
+    rows = conn.execute(
+        """SELECT d.created_at, d.category, d.action, d.status, d.subject,
+                  m.from_addr, m.from_name, a.company, a.title
+           FROM decisions d
+           LEFT JOIN messages m ON m.id = d.message_id
+           LEFT JOIN threads t ON t.id = d.thread_id
+           LEFT JOIN applications a ON a.id = t.application_id
+           ORDER BY d.created_at DESC LIMIT ?""", (limit,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _approvals(conn) -> list[dict]:
+    rows = conn.execute(
+        """SELECT ap.id, ap.reason, ap.created_at, d.id AS decision_id, d.category,
+                  d.subject, d.body, m.from_addr, m.from_name, a.company
+           FROM approvals ap
+           JOIN decisions d ON d.id = ap.decision_id
+           LEFT JOIN messages m ON m.id = d.message_id
+           LEFT JOIN threads t ON t.id = d.thread_id
+           LEFT JOIN applications a ON a.id = t.application_id
+           WHERE ap.resolved_at IS NULL ORDER BY ap.created_at DESC"""
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def make_handler(cfg):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "RecruitDashboard/1.0"
+
+        def log_message(self, fmt, *args):      # quiet by default
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200):
+            self._send(code, json.dumps(obj, default=str).encode(), "application/json")
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            conn = connect(cfg.db_path)
+            try:
+                if path in ("/", "/index.html"):
+                    html = (STATIC / "index.html").read_text(encoding="utf-8")
+                    self._send(200, html.encode(), "text/html; charset=utf-8")
+                elif path == "/api/summary":
+                    self._json(_summary(conn))
+                elif path == "/api/activity":
+                    self._json(_activity(conn))
+                elif path == "/api/approvals":
+                    self._json(_approvals(conn))
+                elif path == "/api/health":
+                    self._json({"ok": True, "ts": time.time()})
+                else:
+                    self._json({"error": "not found"}, 404)
+            finally:
+                conn.close()
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            conn = connect(cfg.db_path)
+            try:
+                if path == "/api/control":
+                    action = payload.get("action")
+                    value = payload.get("value")
+                    if action == "pause":
+                        kv_set(conn, "paused", "1")
+                    elif action == "resume":
+                        kv_set(conn, "paused", "0")
+                    elif action == "mode":
+                        if value not in ("dry_run", "draft", "send"):
+                            return self._json({"error": "bad mode"}, 400)
+                        kv_set(conn, "mode_override", value)
+                    else:
+                        return self._json({"error": "bad action"}, 400)
+                    audit(conn, "dashboard", action, str(value or ""))
+                    return self._json({"ok": True, "action": action})
+                if path == "/api/approvals/resolve":
+                    did = payload.get("decision_id")
+                    resolution = payload.get("resolution")
+                    if resolution not in ("approve", "reject"):
+                        return self._json({"error": "bad resolution"}, 400)
+                    conn.execute(
+                        "UPDATE approvals SET resolved_at=?, resolution=?, resolved_by=? "
+                        "WHERE decision_id=?", (time.time(), resolution, "dashboard", did))
+                    conn.execute(
+                        "UPDATE decisions SET status=?, updated_at=? WHERE id=?",
+                        ("approved_pending_send" if resolution == "approve" else "rejected",
+                         time.time(), did))
+                    audit(conn, "dashboard", f"approval_{resolution}", str(did))
+                    return self._json({"ok": True, "decision_id": did,
+                                       "resolution": resolution,
+                                       "note": "Approve marks intent; sending is done by "
+                                               "`recruit approvals approve <id>`"})
+                return self._json({"error": "not found"}, 404)
+            finally:
+                conn.close()
+
+    return Handler
+
+
+def serve(cfg, host: str = "127.0.0.1", port: int = 8787) -> None:
+    httpd = ThreadingHTTPServer((host, port), make_handler(cfg))
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()
