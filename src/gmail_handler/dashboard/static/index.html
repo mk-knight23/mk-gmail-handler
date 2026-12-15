@@ -3,72 +3,100 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MK Recruitment Intelligence</title>
+<title>MK Gmail Handler — live recruitment dashboard</title>
 <style>
   :root{
-    --bg:#0b0d10; --panel:#14171c; --panel2:#1a1e25; --line:#262b33;
-    --fg:#e8ecf1; --muted:#8b95a3; --accent:#4ade80; --warn:#fbbf24; --bad:#f87171;
-    --info:#60a5fa;
+    --gold:#c9a227; --gold-2:#d4af37; --gold-deep:#8c6d1f;
+    --ink:#1f1b10; --muted:#7a7260; --line:#e8dfc7;
+    --bg:#ffffff; --cream:#fbf7ea; --soft:#fdf6e3;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--fg);
-       font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
-  header{padding:22px 28px;border-bottom:1px solid var(--line);display:flex;
-         align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
-  h1{font-size:17px;margin:0;letter-spacing:-.01em}
-  h1 span{color:var(--muted);font-weight:400;margin-left:10px;font-size:13px}
-  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  button{background:var(--panel2);color:var(--fg);border:1px solid var(--line);
-         padding:7px 13px;border-radius:7px;cursor:pointer;font-size:13px;font-family:inherit}
-  button:hover{border-color:#3a4250;background:#20252d}
-  button.primary{border-color:#2d5a3d;background:#12301f;color:#8ef0b0}
-  button.danger{border-color:#5a2d2d;background:#301414;color:#f8a5a5}
-  main{padding:22px 28px;max-width:1200px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:26px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-  .card .k{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-  .card .v{font-size:24px;font-weight:600;margin-top:6px;font-variant-numeric:tabular-nums}
-  .card.hi .v{color:var(--accent)} .card.warn .v{color:var(--warn)} .card.bad .v{color:var(--bad)}
-  section{margin-bottom:26px}
-  section h2{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);
-             margin:0 0 10px;font-weight:600}
-  table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:10px;overflow:hidden}
-  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
-  th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
-  tr:last-child td{border-bottom:none}
-  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;
-        background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
-  .pill.sent{color:#8ef0b0;border-color:#2d5a3d;background:#12301f}
-  .pill.draft,.pill.drafted,.pill.draft_ready{color:#93c5fd;border-color:#2d4a6b;background:#12202f}
-  .pill.escalate,.pill.quarantine,.pill.hold{color:#fcd34d;border-color:#5c4a1a;background:#2a2310}
-  .pill.ignore,.pill.spam,.pill.already_processed{color:var(--muted)}
-  .pill.send_failed,.pill.rate_limited,.pill.duplicate_blocked{color:#f8a5a5;border-color:#5a2d2d}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{padding:26px 32px 22px;border-bottom:2px solid var(--gold);
+         background:linear-gradient(180deg,#fffdf6,#ffffff);position:relative}
+  h1{margin:0;font-family:Georgia,"Times New Roman",serif;font-weight:600;
+     font-size:30px;letter-spacing:.4px}
+  h1 .dot{font-size:12px;color:var(--gold-deep);margin-left:12px;font-family:inherit}
+  #status-line{display:block;color:var(--muted);font-size:13px;margin-top:6px}
+  .controls{position:absolute;right:32px;top:34px;display:flex;gap:8px;flex-wrap:wrap}
+  button{font:inherit;padding:8px 14px;border-radius:999px;cursor:pointer;
+         border:1px solid var(--gold);background:#fff;color:var(--gold-deep);font-weight:600;font-size:13px}
+  button.primary{background:var(--gold);color:#fff}
+  button.danger{border-color:#b45309;color:#b45309}
+  button:hover{filter:brightness(.97)}
+  main{padding:24px 32px 60px;max-width:1280px;margin:0 auto}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:6px 0 28px}
+  .kpi{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--cream)}
+  .kpi .k{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+  .kpi .v{font-size:28px;font-weight:700;font-family:Georgia,serif;color:var(--gold-deep);margin-top:4px}
+  .kpi.hot{background:var(--soft);border-color:var(--gold-2)}
+  .kpi.bad{background:#fdf0ee;border-color:#e0a59b}
+  .kpi.bad .v{color:#a3412f}
+  section{margin:26px 0}
+  h2{font-family:Georgia,serif;font-weight:600;font-size:19px;margin:0 0 10px;
+     padding-bottom:6px;border-bottom:1px solid var(--line);color:var(--ink)}
+  h2 small{font-family:inherit;color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;
+     letter-spacing:.6px;padding:6px 10px;border-bottom:1px solid var(--line)}
+  td{padding:8px 10px;border-bottom:1px solid #f1ecdc;vertical-align:top}
+  tr:hover td{background:#fffdf2}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;
+        background:#f3ecd5;color:var(--gold-deep);border:1px solid var(--line)}
+  .pill.interview{background:#fff3c4;border-color:var(--gold-2)}
+  .pill.rejection{background:#fbeee9;color:#a3412f;border-color:#e0c2b8}
   .muted{color:var(--muted)}
-  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .empty{color:var(--muted);padding:16px;background:var(--panel);border:1px dashed var(--line);border-radius:10px}
-  pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c8d2de}
-  .banner{padding:10px 14px;border-radius:8px;margin-bottom:18px;font-size:13px;
-          background:#2a2310;border:1px solid #5c4a1a;color:#fcd34d}
-  .banner.ok{background:#12301f;border-color:#2d5a3d;color:#8ef0b0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+  .bar{height:8px;background:#f3ecd5;border-radius:6px;overflow:hidden;margin-top:4px}
+  .bar span{display:block;height:100%;background:var(--gold-2)}
+  .banner{padding:10px 14px;border-radius:10px;margin-bottom:18px;font-size:13px;
+          background:var(--soft);border:1px solid var(--gold-2);color:var(--gold-deep)}
+  .banner.paused{background:#fdf0ee;border-color:#e0a59b;color:#a3412f}
+  .card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;background:#fff}
+  pre{margin:6px 0 0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#4a4436}
+  footer{padding:16px 32px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+  @media (max-width:900px){.grid2{grid-template-columns:1fr}.controls{position:static;margin-top:12px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>MK Gmail Handler <span id="status-line">loading…</span></h1>
+  <h1>MK Gmail Handler <span class="dot" id="pulse">● live</span></h1>
+  <span id="status-line">loading…</span>
   <div class="controls">
-    <button id="btn-pause" class="danger">Pause automation</button>
-    <button id="btn-resume" class="primary">Resume</button>
+    <button id="btn-refresh">Refresh</button>
     <button data-mode="dry_run">Dry run</button>
     <button data-mode="draft">Draft only</button>
-    <button data-mode="send">Live send</button>
-    <button id="btn-refresh">Refresh</button>
+    <button data-mode="send" class="primary">Live send</button>
+    <button id="btn-pause" class="danger">Pause</button>
+    <button id="btn-resume" class="primary">Resume</button>
   </div>
 </header>
 
 <main>
-  <div id="banner"></div>
+  <div id="banner" class="banner"></div>
+  <div class="kpis" id="kpis"></div>
 
-  <div class="grid" id="cards"></div>
+  <section>
+    <h2>Interviews &amp; assessments <small id="n-interviews"></small></h2>
+    <table id="t-interviews"><thead><tr><th>From</th><th>Subject</th><th>Type</th><th>When</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Replies sent <small id="n-replies"></small></h2>
+    <table id="t-replies"><thead><tr><th>To</th><th>Subject</th><th>When</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>Rejections received <small id="n-rejections"></small></h2>
+      <table id="t-rejections"><thead><tr><th>From</th><th>Subject</th><th>When</th></tr></thead><tbody></tbody></table>
+    </section>
+    <section>
+      <h2>Inbox breakdown <small id="n-categories"></small></h2>
+      <div id="categories"></div>
+    </section>
+  </div>
 
   <section>
     <h2>Pending approvals</h2>
@@ -81,89 +109,109 @@
   </section>
 </main>
 
+<footer id="foot">—</footer>
+
 <script>
 const $ = s => document.querySelector(s);
-
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, opts){ const r = await fetch(path, opts); return r.json(); }
 function el(tag, cls, text){ const e=document.createElement(tag); if(cls)e.className=cls;
   if(text!==undefined)e.textContent=text; return e; }
 
-async function api(path, opts){ const r=await fetch(path, opts); return r.json(); }
+function kpi(k, v, cls){ return `<div class="kpi ${cls||''}"><div class="k">${esc(k)}</div><div class="v">${v==null?'—':esc(v)}</div></div>`; }
 
-function renderCards(s){
-  const cards=[
-    ['Applications', s.applications_submitted, 'hi'],
-    ['Recruiter replies', s.recruiter_responses, ''],
-    ['Positive', s.positive_responses, 'hi'],
-    ['Interview invites', s.interview_invitations, 'hi'],
-    ['Confirmed', s.interviews_confirmed, 'hi'],
-    ['Assessments', s.assessments, 'warn'],
-    ['Offers', s.offers, 'warn'],
-    ['Rejections', s.rejections, ''],
-    ['Follow-ups due', s.followups_due, ''],
-    ['Awaiting reply', s.awaiting_reply, (s.awaiting_reply||0)>0?'warn':''],
-    ['Needs approval', s.needs_approval, s.needs_approval>0?'warn':''],
-    ['Sent', s.sends, ''],
-    ['Failures', s.failures, s.failures>0?'bad':''],
-  ];
-  const box=$('#cards'); box.innerHTML='';
-  for(const [k,v,cls] of cards){
-    const c=el('div','card '+(cls||''));
-    c.appendChild(el('div','k',k));
-    c.appendChild(el('div','v', v==null?'—':v));
-    box.appendChild(c);
-  }
+function renderKpis(s){
+  $('#kpis').innerHTML = [
+    kpi('Applications', s.applications_submitted),
+    kpi('Recruiter replies', s.recruiter_responses),
+    kpi('Interviews', s.interview_invitations, 'hot'),
+    kpi('Replies sent', s.sends, 'hot'),
+    kpi('Rejections', s.rejections, 'bad'),
+    kpi('Awaiting reply', s.awaiting_reply, (s.awaiting_reply||0)>0 ? 'hot' : ''),
+    kpi('Needs approval', s.needs_approval, (s.needs_approval||0)>0 ? 'hot' : ''),
+  ].join('');
+}
+
+function renderRows(id, rows, cols){
+  const tb = $(id + ' tbody');
+  tb.innerHTML = rows.length ? rows.map(r => `<tr>${cols.map(c => `<td>${c(r)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${cols.length}" class="muted">nothing yet</td></tr>`;
+}
+
+function renderInsights(i){
+  $('#n-interviews').textContent = `(${i.interviews.length})`;
+  renderRows('#t-interviews', i.interviews, [
+    r => esc(r.from || r.from_name || ''),
+    r => esc(r.subject || ''),
+    r => `<span class="pill interview">${esc(r.category || '')}</span>`,
+    r => `<span class="muted">${esc(r.at)}</span>`,
+  ]);
+  $('#n-replies').textContent = `(${i.replies.length})`;
+  renderRows('#t-replies', i.replies, [
+    r => esc(r.to || ''),
+    r => esc(r.subject || ''),
+    r => `<span class="muted">${esc(r.at)}</span>`,
+  ]);
+  $('#n-rejections').textContent = `(${i.rejections.length})`;
+  renderRows('#t-rejections', i.rejections, [
+    r => esc(r.from || r.from_name || ''),
+    r => esc(r.subject || ''),
+    r => `<span class="muted">${esc(r.at)}</span>`,
+  ]);
+
+  const cats = i.categories || [];
+  const max = Math.max(1, ...cats.map(c => c.n));
+  $('#n-categories').textContent = `(${i.acknowledged} acknowledgements)`;
+  $('#categories').innerHTML = cats.slice(0, 10).map(c => `
+    <div style="margin:6px 0">
+      <div style="display:flex;justify-content:space-between;font-size:13px">
+        <span>${esc(c.category)}</span><span class="muted">${c.n}</span>
+      </div>
+      <div class="bar"><span style="width:${Math.round(c.n/max*100)}%"></span></div>
+    </div>`).join('') || '<span class="muted">no data</span>';
+
+  $('#foot').textContent = `data generated ${i.generated_at} · auto-refresh 20s`;
 }
 
 function renderBanner(s){
-  const b=$('#banner'); b.innerHTML='';
-  if(s.paused){ b.className='banner'; b.textContent='Automation is PAUSED. Nothing will be sent or drafted.'; }
-  else if(s.mode==='send'){ b.className='banner ok';
-    b.textContent='Mode: LIVE SEND — routine categories may be answered automatically. Sensitive items still require approval.'; }
-  else if(s.mode==='dry_run'){ b.className='banner';
-    b.textContent='Mode: DRY RUN — classify and record only. No drafts, no sends.'; }
-  else { b.className='banner ok';
-    b.textContent='Mode: DRAFT ONLY — replies are written as Gmail drafts for review. Nothing is sent.'; }
-  $('#status-line').textContent = `mode=${s.mode||'config default'} · last run ${s.last_run?new Date(s.last_run*1000).toLocaleString():'never'}`;
+  const b = $('#banner');
+  if (s.paused) { b.className='banner paused'; b.textContent='Automation is PAUSED. Nothing will be sent or drafted.'; }
+  else if (s.mode === 'send') { b.className='banner'; b.textContent='Mode: LIVE SEND — routine categories may be answered automatically. Sensitive items still require approval.'; }
+  else if (s.mode === 'dry_run') { b.className='banner'; b.textContent='Mode: DRY RUN — classify and record only. No drafts, no sends.'; }
+  else { b.className='banner'; b.textContent='Mode: DRAFT ONLY — replies are written as Gmail drafts for review. Nothing is sent.'; }
 }
 
 function renderApprovals(rows){
-  const box=$('#approvals'); box.innerHTML='';
-  if(!rows.length){ box.appendChild(el('div','empty','Nothing waiting on you.')); return; }
-  for(const r of rows){
-    const d=el('div','card'); d.style.marginBottom='10px';
-    const head=el('div','row');
-    head.appendChild(el('strong',null, (r.company||r.from_addr||'unknown')+' · '+r.category));
-    head.appendChild(el('span','pill escalate', r.reason||'review'));
-    d.appendChild(head);
-    const meta=el('div','muted');
-    meta.style.fontSize='12px'; meta.style.margin='6px 0';
-    meta.textContent=`from ${r.from_name||''} <${r.from_addr||''}> · decision #${r.decision_id}`;
-    d.appendChild(meta);
-    if(r.subject){ d.appendChild(el('div',null,'Subject: '+r.subject)); }
-    const pre=el('pre'); pre.textContent=(r.body||'').slice(0,1200); d.appendChild(pre);
-    const acts=el('div','row'); acts.style.marginTop='10px';
-    const b1=el('button','primary','Mark approved'); const b2=el('button','danger','Reject');
-    b1.onclick=()=>resolve(r.decision_id,'approve'); b2.onclick=()=>resolve(r.decision_id,'reject');
-    acts.append(b1,b2); d.appendChild(acts);
+  const box = $('#approvals'); box.innerHTML='';
+  if (!rows.length) { box.appendChild(el('div','muted','Nothing waiting on you.')); return; }
+  for (const r of rows) {
+    const d = el('div','card');
+    d.appendChild(el('strong', null, (r.company || r.from_addr || 'unknown') + ' · ' + r.category));
+    if (r.subject) d.appendChild(el('div', null, 'Subject: ' + r.subject));
+    const pre = el('pre'); pre.textContent = (r.body || '').slice(0, 800); d.appendChild(pre);
+    const acts = el('div'); acts.style.marginTop = '8px';
+    const b1 = el('button','primary','Mark approved'); const b2 = el('button','danger','Reject');
+    b1.onclick = () => resolve(r.decision_id, 'approve'); b2.onclick = () => resolve(r.decision_id, 'reject');
+    acts.append(b1, b2); d.appendChild(acts);
     box.appendChild(d);
   }
 }
 
 function renderActivity(rows){
-  const box=$('#activity'); box.innerHTML='';
-  if(!rows.length){ box.appendChild(el('div','empty','No activity yet.')); return; }
-  const t=el('table');
-  const thead=el('thead'); const hr=el('tr');
-  ['When','Company','Category','Intent','Outcome','Subject'].forEach(h=>hr.appendChild(el('th',null,h)));
+  const box = $('#activity'); box.innerHTML='';
+  if (!rows.length) { box.appendChild(el('div','muted','No activity yet.')); return; }
+  const t = el('table');
+  const thead = el('thead'); const hr = el('tr');
+  ['When','Company','Category','Intent','Outcome','Subject'].forEach(h => hr.appendChild(el('th',null,h)));
   thead.appendChild(hr); t.appendChild(thead);
-  const tb=el('tbody');
-  for(const r of rows){
-    const tr=el('tr');
+  const tb = el('tbody');
+  for (const r of rows) {
+    const tr = el('tr');
     tr.appendChild(el('td','muted', new Date(r.created_at*1000).toLocaleString()));
     tr.appendChild(el('td',null, r.company||'—'));
     tr.appendChild(el('td',null, r.category||'—'));
     tr.appendChild(el('td',null, r.action||'—'));
-    const st=el('td'); st.appendChild(el('span','pill '+(r.status||''), r.status||'—')); tr.appendChild(st);
+    const st = el('td'); st.appendChild(el('span','pill '+(r.status||''), r.status||'—')); tr.appendChild(st);
     tr.appendChild(el('td','muted',(r.subject||'').slice(0,60)));
     tb.appendChild(tr);
   }
@@ -183,15 +231,23 @@ async function control(action, value){
 }
 
 async function refresh(){
-  const [s,a,p]=await Promise.all([api('/api/summary'),api('/api/activity'),api('/api/approvals')]);
-  renderCards(s); renderBanner(s); renderActivity(a); renderApprovals(p);
+  try {
+    const [s, i, a, p] = await Promise.all([
+      api('/api/summary'), api('/api/insights'), api('/api/activity'), api('/api/approvals')]);
+    renderKpis(s); renderBanner(s); renderInsights(i); renderActivity(a); renderApprovals(p);
+    $('#status-line').textContent =
+      `mode ${s.mode || 'config default'} · last run ${s.last_run ? new Date(s.last_run*1000).toLocaleString() : 'never'}`;
+    $('#pulse').style.color = s.paused ? '#b45309' : '#c9a227';
+  } catch (e) {
+    $('#status-line').textContent = 'dashboard unavailable: ' + e;
+  }
 }
 
-$('#btn-pause').onclick=()=>control('pause');
-$('#btn-resume').onclick=()=>control('resume');
-$('#btn-refresh').onclick=refresh;
-document.querySelectorAll('[data-mode]').forEach(b=>{
-  b.onclick=()=>control('mode', b.dataset.mode);
+$('#btn-pause').onclick = () => control('pause');
+$('#btn-resume').onclick = () => control('resume');
+$('#btn-refresh').onclick = refresh;
+document.querySelectorAll('[data-mode]').forEach(b => {
+  b.onclick = () => control('mode', b.dataset.mode);
 });
 
 refresh();

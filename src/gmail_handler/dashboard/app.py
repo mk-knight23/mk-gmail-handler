@@ -40,9 +40,7 @@ def _summary(conn) -> dict:
         "assessments": q("SELECT COUNT(*) c FROM assessments"),
         "offers": q("SELECT COUNT(*) c FROM offers"),
         "rejections": q("SELECT COUNT(*) c FROM messages WHERE category='rejection'"),
-        "followups_due": q(
-            "SELECT COUNT(*) c FROM threads WHERE status='open' AND "
-            "followups_sent < 2"),
+        "followups_due": len(awaiting_reply_threads(conn)),
         "awaiting_reply": len(awaiting_reply_threads(conn)),
         "needs_approval": q(
             "SELECT COUNT(*) c FROM approvals WHERE resolved_at IS NULL"),
@@ -52,6 +50,64 @@ def _summary(conn) -> dict:
         "paused": kv_get(conn, "paused", "0") == "1",
         "mode": kv_get(conn, "mode_override", "") or "",
         "last_run": kv_get(conn, "last_run_at", ""),
+    }
+
+
+def _mask(addr: str | None) -> str:
+    """Mask an email address for display: p***@domain."""
+    if not addr or "@" not in addr:
+        return addr or ""
+    local, dom = addr.split("@", 1)
+    return f"{local[:1]}***@{dom}" if local else f"***@{dom}"
+
+
+def _iso(ts) -> str:
+    import datetime as _dt
+    try:
+        return _dt.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M")
+    except Exception:                                        # noqa: BLE001
+        return ""
+
+
+def _insights(conn, limit: int = 40) -> dict:
+    """Lists behind the headline numbers: replies, interviews, rejections."""
+    def rows(sql, *a):
+        return [dict(r) for r in conn.execute(sql, a).fetchall()]
+
+    replies = rows(
+        "SELECT to_addr, subject, sent_at FROM send_ledger "
+        "ORDER BY sent_at DESC LIMIT ?", limit)
+    for r in replies:
+        r["to"] = _mask(r.pop("to_addr"))
+        r["at"] = _iso(r.pop("sent_at"))
+
+    interviews = rows(
+        "SELECT from_addr, from_name, subject, received_at, category FROM messages "
+        "WHERE category LIKE 'interview%' OR category = 'assessment_invitation' "
+        "ORDER BY received_at DESC LIMIT ?", limit)
+    for r in interviews:
+        r["from"] = _mask(r.pop("from_addr"))
+        r["at"] = _iso(r.pop("received_at"))
+
+    rejections = rows(
+        "SELECT from_addr, from_name, subject, received_at FROM messages "
+        "WHERE category = 'rejection' ORDER BY received_at DESC LIMIT ?", limit)
+    for r in rejections:
+        r["from"] = _mask(r.pop("from_addr"))
+        r["at"] = _iso(r.pop("received_at"))
+
+    categories = rows(
+        "SELECT category, COUNT(*) n FROM messages WHERE category IS NOT NULL "
+        "GROUP BY category ORDER BY n DESC")
+
+    return {
+        "replies": replies,
+        "interviews": interviews,
+        "rejections": rejections,
+        "categories": categories,
+        "acknowledged": next(
+            (c["n"] for c in categories if c["category"] == "application_acknowledgement"), 0),
+        "generated_at": _iso(time.time()),
     }
 
 
@@ -111,6 +167,8 @@ def make_handler(cfg):
                     self._json(_summary(conn))
                 elif path == "/api/activity":
                     self._json(_activity(conn))
+                elif path == "/api/insights":
+                    self._json(_insights(conn))
                 elif path == "/api/approvals":
                     self._json(_approvals(conn))
                 elif path == "/api/health":

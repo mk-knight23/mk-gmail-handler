@@ -9,7 +9,7 @@ set -euo pipefail
 
 PROJ="/Users/mkazi/mk-gmail-handler"
 AGENTS="$HOME/Library/LaunchAgents"
-JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard")
+JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard" "com.mkazi.recruitagent.tunnel")
 
 mkdir -p "$PROJ/logs"
 
@@ -39,6 +39,8 @@ status_jobs() {
       echo "$job: not loaded"
     fi
   done
+  URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PROJ/logs/tunnel.log" 2>/dev/null | tail -1)
+  [ -n "$URL" ] && echo "public site: $URL"
 }
 
 case "${1:-status}" in

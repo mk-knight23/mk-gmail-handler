@@ -251,6 +251,15 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.6.0 — public white & gold website
+
+- Dashboard redesigned: white/gold theme, KPI row, interviews, replies sent,
+  rejections, inbox breakdown bars, pending approvals, recent activity.
+- New `/api/insights` endpoint (masked addresses) + auto-refresh every 20s.
+- `followups_due` corrected to the awaiting-reply count.
+- Public URL via cloudflared quick tunnel, managed as launchd job
+  `com.mkazi.recruitagent.tunnel`; `scripts/launchd.sh status` prints the URL.
+
 ### 0.5.0 — backfill, thread closing, dashboard tile
 
 - Backfilled all 1,306 inbox rows into the DB: **1,314 messages / 1,148 threads**.

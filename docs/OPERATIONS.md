@@ -87,3 +87,16 @@ breaks token decryption and signs Gmail out. If Chrome crashes, clear stale
 ```bash
 ./.venv/bin/python -m pytest -q        # 173 tests, no network, no real email
 ```
+
+## Public website
+
+The dashboard at `http://127.0.0.1:8787` is exposed publicly through a
+cloudflared quick tunnel (launchd job `com.mkazi.recruitagent.tunnel`).
+
+```bash
+./scripts/launchd.sh status     # prints the current public URL
+tail -f logs/tunnel.log         # tunnel log
+```
+
+Quick-tunnel URLs change whenever the tunnel restarts. For a stable hostname
+attach a named tunnel to a Cloudflare account (needs `cloudflared login`).
