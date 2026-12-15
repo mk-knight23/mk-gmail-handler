@@ -1,0 +1,52 @@
+{
+  "firstName": "Kazi",
+  "lastName": "Musharraf",
+  "fullName": "Kazi Musharraf",
+  "headline": "International AI Engineer | Applied AI | Agentic AI | Full-Stack AI | AI Automation",
+  "email": "kazimusharraf1234@gmail.com",
+  "phone": "+1 407-537-0672",
+  "phoneIndia": "+91 97654 90536",
+  "phoneUae": "+971 58 228 2057",
+  "phoneUsa": "+1 (407) 537-0672",
+  "city": "Remote",
+  "country": "India",
+  "linkedin": "https://www.linkedin.com/in/kazi-musharraf/",
+  "github": "https://github.com/mk-knight23",
+  "website": "https://mkazi.live/",
+  "portfolio": "https://mkazi.live/",
+  "yearsOfExperience": "3",
+  "currentCompany": "Independent AI & Digital Solutions",
+  "currentTitle": "Independent AI Engineer & Product Builder",
+  "previousCompany": "Wipro Technologies",
+  "previousTitle": "Project Engineer Turbo",
+  "degree": "B.Tech in Computer Science and Engineering",
+  "college": "M.S. Bidve Engineering College, Latur",
+  "graduationYear": "2022",
+  "cgpa": "8.5/10",
+  "certifications": [
+    "Microsoft Azure AI Fundamentals",
+    "Google Generative AI Training",
+    "Java Full-Stack Development (StackRoute / Wipro)",
+    "Azure DevOps Fundamentals"
+  ],
+  "workPreference": "International Remote",
+  "targetMarkets": [
+    "Singapore",
+    "UAE (Dubai / Abu Dhabi)",
+    "United States",
+    "United Kingdom",
+    "Europe",
+    "Canada",
+    "Australia",
+    "Saudi Arabia / Qatar"
+  ],
+  "resumePath": "./resume.pdf",
+  "resumeVariants": {
+    "ai": "./resumes/ai/Kazi_Musharraf_AI_Engineer_Nov_2026_Classic_Photo_Final.pdf",
+    "ai_visual": "./resumes/ai/Kazi_Musharraf_AI_Engineer_Visual_Profile_Nov_2026.pdf",
+    "client": "./resumes/client/Kazi_Musharraf_AI_Client_Classic_November_2026.pdf",
+    "client_capability": "./resumes/client/Kazi_Musharraf_Client_Capability_Profile_Nov_2026.pdf",
+    "support": "./resumes/support/Kazi_Musharraf_Remote_Support_Classic_November_2026.pdf",
+    "support_visual": "./resumes/support/Kazi_Musharraf_Remote_Support_Visual_Profile_Nov_2026.pdf"
+  }
+}

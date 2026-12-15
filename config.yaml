@@ -7,12 +7,14 @@ account:
   timezone: Asia/Kolkata
 
 paths:
-  # Existing AutoApply system — READ ONLY. Never written to.
+  # MK AutoApply — read-only ledger source (live, updated by the auto-applier).
   autoapply_dir: /Users/mkazi/mk-autoapply
   ledger: /Users/mkazi/mk-autoapply/applications.csv
-  profile_json: /Users/mkazi/mk-autoapply/profile.json
-  answers_json: /Users/mkazi/mk-autoapply/answers.json
-  resume_dir: /Users/mkazi/mk-autoapply/resumes
+  # Shared knowledge base — vendored copy in this repo (synced by
+  # scripts/setup/sync_knowledge.py). Both products read the same facts.
+  profile_json: knowledge/profile.json
+  answers_json: knowledge/answers.json
+  resume_dir: knowledge/resumes
   resume_verified_text: data/resume_ai_verified.txt
   db: data/recruitment.db
   logs: logs
