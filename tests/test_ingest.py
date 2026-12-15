@@ -70,3 +70,21 @@ def test_already_replied_sender_is_not_awaiting(conn):
     )
     conn.commit()
     assert awaiting_reply_threads(conn) == []
+
+
+def test_rejection_closes_the_thread(conn):
+    rows = [_row("recruiter@acme.com", "Your application to Acme",
+                 "Unfortunately we have decided not to move forward with your application")]
+    out = record_sweep(conn, rows)
+    assert out["closed"] >= 1
+    row = conn.execute("SELECT status, closed_reason FROM threads").fetchone()
+    assert row["status"] == "closed"
+    assert row["closed_reason"] == "rejection"
+
+
+def test_open_thread_stays_open(conn):
+    rows = [_row("priya.raman@stripe.com", "Interview invitation",
+                 "We would like to schedule an interview with you")]
+    out = record_sweep(conn, rows)
+    assert out["closed"] == 0
+    assert conn.execute("SELECT status FROM threads").fetchone()["status"] == "open"

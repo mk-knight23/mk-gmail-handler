@@ -59,7 +59,7 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 | Google Calendar | implemented, not yet exercised |
 | Dashboard | working, localhost:8787 |
 | launchd deployment | installed (hourly job + dashboard) |
-| Test suite | **190 passing** |
+| Test suite | **192 passing** |
 
 **The one blocker:** Google deleted the OAuth client this machine was using
 (`authError=deleted_client`). Mail runs through the signed-in Chrome profile.

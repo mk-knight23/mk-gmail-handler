@@ -78,7 +78,33 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
         )
 
     conn.commit()
-    return {"messages_new": new_messages, "threads": len(touched_threads)}
+    closed = close_resolved_threads(conn)
+    return {"messages_new": new_messages, "threads": len(touched_threads),
+            "closed": closed}
+
+
+# Categories that end a conversation — the thread stops being "open".
+CLOSING_CATEGORIES = ("rejection", "offer")
+
+
+def close_resolved_threads(conn) -> int:
+    """Mark threads closed when their latest message is a rejection or an offer."""
+    cur = conn.execute(
+        """UPDATE threads
+              SET status = 'closed', closed_reason = (
+                  SELECT category FROM messages m
+                   WHERE m.thread_id = threads.id
+                   ORDER BY m.received_at DESC LIMIT 1)
+            WHERE status = 'open'
+              AND (
+                  SELECT category FROM messages m
+                   WHERE m.thread_id = threads.id
+                   ORDER BY m.received_at DESC LIMIT 1
+              ) IN (?, ?)""",
+        CLOSING_CATEGORIES,
+    )
+    conn.commit()
+    return cur.rowcount or 0
 
 
 def awaiting_reply_threads(conn, limit: int = 20) -> list[dict]:

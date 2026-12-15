@@ -54,7 +54,7 @@
 </head>
 <body>
 <header>
-  <h1>MK Recruitment Intelligence <span id="status-line">loading…</span></h1>
+  <h1>MK Gmail Handler <span id="status-line">loading…</span></h1>
   <div class="controls">
     <button id="btn-pause" class="danger">Pause automation</button>
     <button id="btn-resume" class="primary">Resume</button>
@@ -100,6 +100,7 @@ function renderCards(s){
     ['Offers', s.offers, 'warn'],
     ['Rejections', s.rejections, ''],
     ['Follow-ups due', s.followups_due, ''],
+    ['Awaiting reply', s.awaiting_reply, (s.awaiting_reply||0)>0?'warn':''],
     ['Needs approval', s.needs_approval, s.needs_approval>0?'warn':''],
     ['Sent', s.sends, ''],
     ['Failures', s.failures, s.failures>0?'bad':''],

@@ -251,6 +251,17 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.5.0 — backfill, thread closing, dashboard tile
+
+- Backfilled all 1,306 inbox rows into the DB: **1,314 messages / 1,148 threads**.
+- `close_resolved_threads()` — a thread whose latest message is a rejection or
+  an offer is marked `closed` with `closed_reason` (36 closed on first run).
+- `record_sweep()` now reports `closed` in its stats.
+- Dashboard: new **Awaiting reply** tile; title corrected to MK Gmail Handler.
+- OAuth re-probed: the on-disk client is deleted (`deleted_client`) — blocked on
+  the human creating a new OAuth client.
+- Tests: 190 → **192**.
+
 ### 0.4.0 — live thread state
 
 - New `ingest.py`: sweep rows → `messages` + `threads` tables (idempotent).
