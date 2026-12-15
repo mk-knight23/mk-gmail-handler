@@ -132,7 +132,7 @@ def cmd_authorize(args) -> int:
     (cfg.root / "data" / "auth_url.txt").write_text(url)
     print(url)
     print("\n(URL also saved to data/auth_url.txt — open it, approve, then paste the "
-          "redirected URL back with: recruit.py authorize --code '<url>')\n")
+          "redirected URL back with: mk_gmail_handler.py authorize --code '<url>')\n")
     return 0
 
 
@@ -393,7 +393,7 @@ def cmd_simulate(args) -> int:
 
 # ----------------------------------------------------------------------- main
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="recruit", description="MK Recruitment Intelligence Agent")
+    p = argparse.ArgumentParser(prog="gmail_handler", description="MK Gmail Handler")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sp = sub.add_parser("check", help="environment + auth + db readiness")

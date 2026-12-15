@@ -17,10 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from recruit.classify import classify          # noqa: E402
-from recruit.config import load_config          # noqa: E402
-from recruit.db import init_db                  # noqa: E402
-from recruit.matching import match_message      # noqa: E402
+from gmail_handler.classify import classify          # noqa: E402
+from gmail_handler.config import load_config          # noqa: E402
+from gmail_handler.db import init_db                  # noqa: E402
+from gmail_handler.matching import match_message      # noqa: E402
 
 SNAP = ROOT / "data" / "inbox_analyzed.json"
 OUT_JSON = ROOT / "data" / "analysis.json"

@@ -15,8 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from recruit.config import load_config  # noqa: E402
-from recruit.db import init_db  # noqa: E402
+from gmail_handler.config import load_config  # noqa: E402
+from gmail_handler.db import init_db  # noqa: E402
 
 SENT_TODAY = [
     ("conversation-9071302_bc4de409340d12772fce238a65614@remail.wellfound.com",

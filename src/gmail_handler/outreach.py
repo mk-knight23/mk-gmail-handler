@@ -18,6 +18,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 
+from .hooks import cta_for, hook_line
 from .knowledge import KnowledgeBase
 
 # Verified, public facts about companies that actually appear in this inbox.
@@ -93,7 +94,7 @@ def _first_name(recruiter: str, email: str) -> str:
         # Reject role/mailbox words wherever they appear: "hiresynergiai" and
         # "jobapplicant" are not names, and "Hi Hiresynergiai" reads as a bot.
         ORG_SUBSTRINGS = ("noreply", "no-reply", "donotreply", "notification", "notify",
-                          "career", "job", "recruit", "talent", "team", "hire",
+                          "career", "job", "gmail_handler", "talent", "team", "hire",
                           "apply", "applicant", "info", "support", "admin", "contact",
                           "synerg", "mail", "hello", "care", "people", "staff")
         low = local.lower()
@@ -106,18 +107,8 @@ def _first_name(recruiter: str, email: str) -> str:
 
 def _company_line(company: str | None, role: str | None) -> str:
     """One line about their company — verified note if we have one, else role-based."""
-    if company:
-        note = COMPANY_NOTES.get(company.strip().lower())
-        if note:
-            return note
-        if role:
-            return (f"The {role} role at {company} sits right where my work already lives — "
-                    f"agentic systems, retrieval and production engineering.")
-        return (f"{company} is doing work I'd genuinely like to contribute to, and the role "
-                f"looks well aligned with what I do.")
-    if role:
-        return f"The {role} role lines up closely with the work I already do day to day."
-    return ""
+    note = COMPANY_NOTES.get(company.strip().lower()) if company else None
+    return hook_line(company, role, verified_note=note)
 
 
 def _links(kb: KnowledgeBase) -> str:
@@ -153,6 +144,7 @@ def build_outreach(
     role: str | None = None,
     subject_in: str = "",
     kind: str = "outreach",
+    category: str | None = None,
     context_line: str = "",
 ) -> OutreachReply:
     """5–10 line reply carrying name, what-I-do, links and a company line."""
@@ -198,8 +190,7 @@ def build_outreach(
         body_lines += [
             _links(kb),
             "",
-            "Happy to send a role-specific resume or jump on a call — whichever is "
-            "more useful on your side.",
+            cta_for(category, kind, email=kb.profile.get("email", "")),
             "",
             "Best regards,",
             f"{who} · AI Engineer",

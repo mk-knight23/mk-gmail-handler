@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from recruit import policy
-from recruit.policy import PolicyContext
+from gmail_handler import policy
+from gmail_handler.policy import PolicyContext
 
 
 def ctx(**kw):

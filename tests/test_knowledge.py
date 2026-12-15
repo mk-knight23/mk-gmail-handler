@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from recruit.knowledge import APPROVED, UNKNOWN, VERIFIED
+from gmail_handler.knowledge import APPROVED, UNKNOWN, VERIFIED
 
 
 def test_identity_is_verified(kb):
@@ -62,8 +62,8 @@ def test_intent_detection():
         ("what is your notice period", "notice_period"),
         ("are you authorized to work in the us", "sponsorship"),
     ]
-    from recruit.knowledge import KnowledgeBase  # noqa: F401
-    from recruit.config import load_config
+    from gmail_handler.knowledge import KnowledgeBase  # noqa: F401
+    from gmail_handler.config import load_config
     c = load_config(reload=True)
     kb = KnowledgeBase(c.profile_json_path, c.answers_json_path, c.resume_verified_path)
     for text, expected in kb_intents:

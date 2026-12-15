@@ -1,4 +1,4 @@
-"""MK Recruitment Intelligence Agent.
+"""MK Gmail Handler — the recruitment communication agent.
 
 An autonomous recruitment-email agent that sits downstream of the existing
 MK AutoApply system: it watches Gmail for recruiter communication, classifies

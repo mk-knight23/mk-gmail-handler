@@ -7,7 +7,7 @@
 #   ./scripts/launchd.sh restart
 set -euo pipefail
 
-PROJ="/Users/mkazi/mk-recruitment-agent"
+PROJ="/Users/mkazi/mk-gmail-handler"
 AGENTS="$HOME/Library/LaunchAgents"
 JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard")
 

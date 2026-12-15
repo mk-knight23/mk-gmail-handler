@@ -15,7 +15,7 @@ Produced before any code was written, from live inspection of this machine on
 | Node | v22.24.0 (Volta), pinned per-project |
 | Docker | **not installed** |
 | Process supervision | launchd (`~/Library/LaunchAgents`) |
-| Project Python | `/Users/mkazi/mk-recruitment-agent/.venv` (3.14.7) |
+| Project Python | `/Users/mkazi/mk-gmail-handler/.venv` (3.14.7) |
 
 ## Existing systems found
 

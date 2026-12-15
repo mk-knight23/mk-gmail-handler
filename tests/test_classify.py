@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from recruit.classify import classify, classify_fixture, detect_injection, is_free_mail
+from gmail_handler.classify import classify, classify_fixture, detect_injection, is_free_mail
 
 from conftest import FIXTURES
 

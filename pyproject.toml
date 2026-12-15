@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mk-gmail-handler"
+version = "0.2.0"
+description = "MK Gmail Handler — autonomous recruitment communication agent for teachdeepseek@gmail.com"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Kazi Musharraf", email = "teachdeepseek@gmail.com" }]
+dependencies = [
+    "PyYAML>=6.0",
+    "playwright>=1.40",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pypdf>=4.0"]
+
+[project.scripts]
+mkgh = "gmail_handler.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

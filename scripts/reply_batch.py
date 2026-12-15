@@ -24,10 +24,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from recruit.config import load_config                      # noqa: E402
-from recruit.db import audit, init_db, kv_get                # noqa: E402
-from recruit.knowledge import KnowledgeBase                  # noqa: E402
-from recruit.outreach import build_outreach                  # noqa: E402
+from gmail_handler.config import load_config                      # noqa: E402
+from gmail_handler.db import audit, init_db, kv_get                # noqa: E402
+from gmail_handler.knowledge import KnowledgeBase                  # noqa: E402
+from gmail_handler.outreach import build_outreach                  # noqa: E402
 
 import importlib.util                                        # noqa: E402
 spec = importlib.util.spec_from_file_location(
@@ -77,6 +77,7 @@ def main() -> int:
             recruiter_email=em,
             company=item.get("company"), role=item.get("role"),
             subject_in=item["subject"], kind=item.get("kind", "outreach"),
+            category=item.get("category"),
             context_line=item.get("context", ""),
         )
         plan.append({**item, "body": reply.body, "reply_subject": reply.subject,
@@ -97,7 +98,7 @@ def main() -> int:
         print("nothing to do")
         return 0
 
-    from recruit.google.browser_mail import BrowserMailer
+    from gmail_handler.google.browser_mail import BrowserMailer
     results = []
     with BrowserMailer(verbose=False) as mailer:
         for p in plan:

@@ -1,4 +1,4 @@
-# MK Recruitment Intelligence Agent — Product Flow & Current Stage
+# MK Gmail Handler — Product Flow & Current Stage
 
 _Last verified: 2026-12-15 (live inspection of repo, DB, Gmail, launchd)_
 
@@ -14,7 +14,7 @@ SYSTEM 1 — MK AutoApply  (/Users/mkazi/mk-autoapply)
     writes applications.csv  (now 23,754 rows)
                     │  read-only
                     ▼
-SYSTEM 2 — MK Recruitment Intelligence  (this repo)
+SYSTEM 2 — MK Gmail Handler  (this repo)
     owns everything AFTER the application is submitted
       · watches Gmail for recruiter mail
       · classifies it (24 categories)

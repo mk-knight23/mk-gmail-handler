@@ -7,13 +7,13 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/mkazi/mk-recruitment-agent/.venv/bin/python</string>
-        <string>/Users/mkazi/mk-recruitment-agent/recruit.py</string>
+        <string>/Users/mkazi/mk-gmail-handler/.venv/bin/python</string>
+        <string>/Users/mkazi/mk-gmail-handler/mk_gmail_handler.py</string>
         <string>dashboard</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/mkazi/mk-recruitment-agent</string>
+    <string>/Users/mkazi/mk-gmail-handler</string>
 
     <key>EnvironmentVariables</key>
     <dict>
@@ -31,8 +31,8 @@
     <integer>20</integer>
 
     <key>StandardOutPath</key>
-    <string>/Users/mkazi/mk-recruitment-agent/logs/dashboard.out.log</string>
+    <string>/Users/mkazi/mk-gmail-handler/logs/dashboard.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/mkazi/mk-recruitment-agent/logs/dashboard.err.log</string>
+    <string>/Users/mkazi/mk-gmail-handler/logs/dashboard.err.log</string>
 </dict>
 </plist>

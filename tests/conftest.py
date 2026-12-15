@@ -18,11 +18,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from recruit.config import load_config                       # noqa: E402
-from recruit.db import init_db, kv_set                       # noqa: E402
-from recruit.google.gmail import InboundMessage              # noqa: E402
-from recruit.knowledge import KnowledgeBase                  # noqa: E402
-from recruit.matching import norm_company                    # noqa: E402
+from gmail_handler.config import load_config                       # noqa: E402
+from gmail_handler.db import init_db, kv_set                       # noqa: E402
+from gmail_handler.google.gmail import InboundMessage              # noqa: E402
+from gmail_handler.knowledge import KnowledgeBase                  # noqa: E402
+from gmail_handler.matching import norm_company                    # noqa: E402
 
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "emails" / "cases.json").read_text())
 

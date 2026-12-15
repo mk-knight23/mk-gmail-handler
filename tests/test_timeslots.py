@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from recruit.timeslots import free_slots, parse_proposed_times
+from gmail_handler.timeslots import free_slots, parse_proposed_times
 
 IST = ZoneInfo("Asia/Kolkata")
 

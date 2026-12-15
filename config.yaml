@@ -1,4 +1,4 @@
-# MK Recruitment Intelligence Agent — configuration
+# MK Gmail Handler — configuration
 # NOTE: settings only. Never put secrets here (use .env / Keychain).
 
 account:

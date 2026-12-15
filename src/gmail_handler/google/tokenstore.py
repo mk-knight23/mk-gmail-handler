@@ -17,7 +17,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
-KEYCHAIN_SERVICE = "mk-recruitment-agent"
+KEYCHAIN_SERVICE = "mk-gmail-handler"
 KEYCHAIN_ACCOUNT = "token-encryption-key"
 
 

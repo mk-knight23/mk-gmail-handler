@@ -14,8 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from recruit.classify import classify            # noqa: E402
-from recruit.reply_targeting import is_robot     # noqa: E402
+from gmail_handler.classify import classify            # noqa: E402
+from gmail_handler.reply_targeting import is_robot     # noqa: E402
 
 SNAP = ROOT / "data" / "inbox_now.json"
 OUT = ROOT / "data" / "sections.json"

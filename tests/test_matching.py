@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from recruit.matching import (_candidate_company_strings, import_ledger,
+from gmail_handler.matching import (_candidate_company_strings, import_ledger,
                               match_message, norm_company)
 
 

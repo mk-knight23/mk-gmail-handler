@@ -8,9 +8,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from recruit import policy
-from recruit.db import kv_get, kv_set
-from recruit.pipeline import Processor
+from gmail_handler import policy
+from gmail_handler.db import kv_get, kv_set
+from gmail_handler.pipeline import Processor
 from conftest import FakeCalendar, FakeGmail, RecordingNotifier, make_message
 
 IST = ZoneInfo("Asia/Kolkata")

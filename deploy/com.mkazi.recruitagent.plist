@@ -8,8 +8,8 @@
     <!-- Hourly recruitment cycle: scan Gmail -> classify -> match -> reply. -->
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/mkazi/mk-recruitment-agent/.venv/bin/python</string>
-        <string>/Users/mkazi/mk-recruitment-agent/scripts/hourly_scan.py</string>
+        <string>/Users/mkazi/mk-gmail-handler/.venv/bin/python</string>
+        <string>/Users/mkazi/mk-gmail-handler/scripts/hourly_scan.py</string>
         <string>--mode</string>
         <string>send</string>
         <string>--lookback</string>
@@ -19,7 +19,7 @@
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/mkazi/mk-recruitment-agent</string>
+    <string>/Users/mkazi/mk-gmail-handler</string>
 
     <key>EnvironmentVariables</key>
     <dict>
@@ -41,8 +41,8 @@
     <true/>
 
     <key>StandardOutPath</key>
-    <string>/Users/mkazi/mk-recruitment-agent/logs/hourly.out.log</string>
+    <string>/Users/mkazi/mk-gmail-handler/logs/hourly.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/mkazi/mk-recruitment-agent/logs/hourly.err.log</string>
+    <string>/Users/mkazi/mk-gmail-handler/logs/hourly.err.log</string>
 </dict>
 </plist>

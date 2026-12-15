@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from recruit.outreach import _first_name, build_outreach
-from recruit.reply_targeting import evaluate, is_free_mail_bait, is_robot
+from gmail_handler.outreach import _first_name, build_outreach
+from gmail_handler.reply_targeting import evaluate, is_free_mail_bait, is_robot
 
 
 def body_lines(body: str) -> list[str]:
