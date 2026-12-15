@@ -21,7 +21,6 @@ All scripts run with the project venv:
 | Script | Purpose |
 |---|---|
 | `labels/make_label_filters.py` | create the Recruit/* Gmail filters with backfill |
-| `labels/../legacy/bulk_label.py` | superseded bulk-labelling attempt (kept for reference) |
 
 ## setup/ — one-off setup
 
@@ -36,11 +35,7 @@ All scripts run with the project venv:
 | `analysis/analyze_inbox.py` | category breakdown of the last sweep |
 | `analysis/categorize_inbox.py` | tag an inbox snapshot |
 | `analysis/build_report.py` | build the HTML/CSV recruitment report |
-
-## legacy/ — one-off, kept for history
-
-`wellfound_reply.py`, `ziprecruiter_reply.py`, `bulk_label.py`, `create_filters.py`.
-They worked in their moment; the general path supersedes them.
+| `analysis/triage.py` | thread-level triage: reply owed, follow-up debt, suggested label |
 
 ## scripts/launchd.sh
 

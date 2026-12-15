@@ -31,8 +31,8 @@ what may be sent; language models only draft the wording.**
 | `matching.py` | map a message to the exact application in the ledger |
 | `knowledge.py` | verified/approved/unknown facts about the candidate |
 | `resumes.py` | 3 resume families × 2 styles, ATS text, role-based selection |
-| `hooks.py` | the hook line and the call-to-action per category |
-| `outreach.py` | assembles the 5–10 line reply (identity, links, company line) |
+| `outreach.py` | reply assembly (identity, links, hook line, CTA); hooks live here |
+| `threads.py` | thread-level triage: who spoke last, reply owed, follow-up debt |
 | `policy.py` | the permission engine — the only thing that can authorise a send |
 | `timeslots.py` | parses proposed interview times, finds free slots |
 | `pipeline.py` | orchestration, idempotency, labels, calendar writes |

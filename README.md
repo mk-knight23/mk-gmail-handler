@@ -39,9 +39,8 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 | [OPERATIONS.md](docs/OPERATIONS.md) | run, pause, debug, recover |
 | [SECURITY.md](docs/SECURITY.md) | what is protected and how |
 | [REPLY-PLAYBOOK.md](docs/REPLY-PLAYBOOK.md) | exactly what the agent writes |
-| [PRODUCT_FLOW.md](docs/PRODUCT_FLOW.md) | product history and current stage |
 | [scripts/README.md](scripts/README.md) | which script does what |
-| [CHANGELOG.md](docs/CHANGELOG.md) | what changed, in order |
+| [HISTORY.md](docs/HISTORY.md) | product history, discovery notes and changelog |
 
 `make help` lists the one-word commands.
 
@@ -60,7 +59,7 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 | Google Calendar | implemented, not yet exercised |
 | Dashboard | working, localhost:8787 |
 | launchd deployment | installed (hourly job + dashboard) |
-| Test suite | **173 passing** |
+| Test suite | **184 passing** |
 
 **The one blocker:** Google deleted the OAuth client this machine was using
 (`authError=deleted_client`). Mail runs through the signed-in Chrome profile.
@@ -106,7 +105,7 @@ against each family and returns the best ATS-safe resume.
 
 ## Reply composition
 
-`gmail_handler.hooks` holds the research-backed reply framework:
+Reply composition lives in `gmail_handler.outreach` (hooks included):
 
 - **hook** — one specific line about the company or role (a verified note when
   we have one; never invented);
@@ -204,8 +203,8 @@ Deterministic code, not the language model, decides whether mail may be sent.
 | `src/gmail_handler/matching.py` | Ledger import; email→application matching |
 | `src/gmail_handler/knowledge.py` | Professional KB with provenance enforcement |
 | `src/gmail_handler/resumes.py` | Resume library, ATS text, role-based selection |
-| `src/gmail_handler/hooks.py` | Reply hooks, calls-to-action, subject shaping |
-| `src/gmail_handler/outreach.py` | Reply assembly (identity, links, company line) |
+| `src/gmail_handler/outreach.py` | Reply assembly + hooks, calls-to-action, subject shaping |
+| `src/gmail_handler/threads.py` | Thread-level triage: reply owed, follow-up debt |
 | `src/gmail_handler/policy.py` | Permission engine — the only thing that can authorise a send |
 | `src/gmail_handler/timeslots.py` | Proposed-time parsing; free-slot proposal |
 | `src/gmail_handler/pipeline.py` | Orchestration; idempotence; labels; calendar writes |

@@ -1,10 +1,10 @@
-"""Hooks and calls-to-action: the parts that move a recruiter to a call."""
+"""Hooks and calls-to-action (now part of outreach.py)."""
 
 from __future__ import annotations
 
 import pytest
 
-from gmail_handler.hooks import cta_for, hook_line, is_interview_related, subject_for
+from gmail_handler.outreach import cta_for, hook_line, is_interview_related, subject_for
 
 
 def test_interview_cta_gives_timezone_and_a_next_step():
