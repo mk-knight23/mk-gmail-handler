@@ -101,21 +101,21 @@ tail -f logs/tunnel.log         # tunnel log
 Quick-tunnel URLs change whenever the tunnel restarts. For a stable hostname
 attach a named tunnel to a Cloudflare account (needs `cloudflared login`).
 
-### GitHub Pages report (static)
+### Local static report
 
 `scripts/ops/build_site.py` writes a self-contained white/gold `site/index.html`
-from the database (addresses masked, no backend). Publish it:
+inside the canonical private repository. Refresh it with:
 
 ```bash
-./.venv/bin/python scripts/ops/build_site.py
-cd site && git ...   # or copy index.html into the mk-gmail-handler-report repo's gh-pages branch
+./scripts/ops/publish_site.sh
 ```
 
-Public URL: https://mk-knight23.github.io/mk-gmail-handler-report/
+The existing `com.mkazi.recruitagent.site` launchd job refreshes this file
+every 6 hours. It does not clone, commit, push, or publish to a second
+repository. Logs: `logs/site.out.log`.
 
-### Scheduled report publish
-
-`com.mkazi.recruitagent.site` runs `scripts/ops/publish_site.sh` every 6 hours:
-rebuilds `site/index.html` from the DB and pushes it to
-`/Users/mkazi/mk-gmail-handler-report` (branch `gh-pages`) only when it changed.
-Logs: `logs/site.out.log`.
+For cutover, update the local main checkout, run the command above, verify
+the report, and confirm no legacy publisher is running. Then unpublish the
+old report's GitHub Pages site and archive or delete its repository after
+preserving any needed history. Public hosting is not enabled by this change;
+never publish private correspondence or change the main repo's visibility.

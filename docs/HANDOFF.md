@@ -79,7 +79,7 @@ scripts/
   launchd.sh security_check.sh
 tests/       195 tests (no network, no real email)
 deploy/      4 launchd plists
-site/        static report (built → pushed to GitHub Pages repo)
+site/        local static report (built inside this repository)
 docs/        README( index) ARCHITECTURE OPERATIONS SECURITY REPLY-PLAYBOOK
              RESEARCH HISTORY CHANGELOG(in HISTORY) HANDOFF(this file)
 ```
@@ -137,13 +137,11 @@ docs/        README( index) ARCHITECTURE OPERATIONS SECURITY REPLY-PLAYBOOK
 ## 9. Automation & hosting
 
 - 4 launchd jobs: `com.mkazi.recruitagent` (hourly scan), `.dashboard` (:8787),
-  `.tunnel` (cloudflared → public URL), `.site` (rebuild + push Pages every 6 h).
+  `.tunnel` (cloudflared → public URL), `.site` (refresh local report every 6 h).
 - Live dashboard: `http://127.0.0.1:8787` + public tunnel URL
   (`./scripts/launchd.sh status` prints current; quick-tunnel URL rotates on restart).
-- Public report (GitHub Pages, static, PII-masked):
-  https://mk-knight23.github.io/mk-gmail-handler-report/
-  repo: mk-knight23/mk-gmail-handler-report (public; index.html + .nojekyll only)
-- Report repo cloned locally at `/Users/mkazi/mk-gmail-handler-report`.
+- Static report: `site/index.html`, generated locally in the private product repository.
+- The former separate report repository is legacy; stop publishing to it and retire it after local verification.
 - Dashboard pages: KPI cards, conversion funnel, interviews table, replies sent,
   rejections, inbox breakdown bars, pending approvals, recent activity; 20 s auto-refresh.
 - Gmail labels: 9 under `Recruit/` (Interview, Rejection, ActionNeeded, Recruiter,
@@ -221,7 +219,7 @@ cd /Users/mkazi/mk-gmail-handler
 ./.venv/bin/python -m pytest -q                     # 195 tests
 ./scripts/launchd.sh status|install|restart         # jobs + public URL
 ./.venv/bin/python scripts/ops/hourly_scan.py --dry # plan only
-./.venv/bin/python scripts/ops/publish_site.sh      # rebuild + push Pages
+./scripts/ops/publish_site.sh                      # refresh local report
 bash scripts/security_check.sh                      # secrets/permissions check
 make help                                           # one-word commands
 ```
@@ -239,3 +237,7 @@ offer, suspicious, unknown_info); safety caps; followup cadence; calendar.
 - AutoApply ledger at `/Users/mkazi/mk-autoapply/applications.csv`.
 - Secrets: `google_client_secret.json` (mode 600, gitignored, currently deleted
   client), tokens in macOS Keychain via `google/tokenstore.py`.
+
+## Single-repository cutover
+
+The canonical private `mk-gmail-handler` repository now owns the report source and output. `publish_site.sh` refreshes locally only. The old Pages deployment and local report clone require owner-side retirement after updating the local checkout. Historical references to Pages describe the previous architecture.
