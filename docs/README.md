@@ -4,6 +4,7 @@ Start here if you are new to this repo.
 
 | Read this | If you want to… |
 |---|---|
+| [BOUNDARIES.md](BOUNDARIES.md) | the product boundary contract with MK AutoApply |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | understand how a recruiter email becomes a reply |
 | [OPERATIONS.md](OPERATIONS.md) | run, pause, debug or restart the agent |
 | [SECURITY.md](SECURITY.md) | know what is protected and how |
