@@ -22,7 +22,7 @@ writes to them.
 | Interview invitations | 11 (5.9 % of replies) |
 | Replies sent by the agent | 27 |
 | Rejections handled | 37 |
-| Tests | **204 passing** |
+| Tests | **215 passing** |
 
 **Live**: [public report](https://mk-knight23.github.io/mk-gmail-handler-report/) ·
 health check `./.venv/bin/python mk_gmail_handler.py check`

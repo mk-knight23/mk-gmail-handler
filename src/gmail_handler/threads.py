@@ -54,6 +54,48 @@ NEEDS_REPLY = {
 }
 
 _PREFIX = re.compile(r"^\s*(?:(?:re|fwd|fw|aw|sv)\s*:\s*)+", re.I)
+
+# Conversation stage — where this thread sits in the hiring pipeline.
+_STAGE_BY_CATEGORY = {
+    "offer": "offer",
+    "interview_invitation": "interview", "interview_scheduling": "interview",
+    "interview_rescheduling": "interview", "interview_confirmation": "interview",
+    "availability_inquiry": "interview", "assessment_invitation": "interview",
+    "interview_feedback": "interview",
+    "rejection": "closed",
+    "recruiter_interest": "screening", "positive_response": "screening",
+    "technical_screening": "screening", "request_resume": "screening",
+    "request_additional_info": "screening", "salary_expectation": "screening",
+    "notice_period_inquiry": "screening", "job_description": "screening",
+    "hr_discussion": "screening",
+}
+
+# How much attention a thread deserves (0..1) — powers the Action-Required view.
+_IMPORTANCE = {
+    "offer": 1.0, "interview_invitation": 1.0, "interview_scheduling": 0.95,
+    "interview_rescheduling": 0.95, "interview_confirmation": 0.9,
+    "assessment_invitation": 0.9, "availability_inquiry": 0.85,
+    "salary_expectation": 0.85, "request_resume": 0.8, "technical_screening": 0.75,
+    "request_additional_info": 0.75, "recruiter_interest": 0.7,
+    "positive_response": 0.65, "job_description": 0.6, "notice_period_inquiry": 0.6,
+    "interview_feedback": 0.6, "hr_discussion": 0.6, "follow_up": 0.5,
+    "rejection": 0.3, "status_update": 0.25, "application_status_update": 0.25,
+    "application_acknowledgement": 0.05, "spam": 0.0, "unrelated": 0.0,
+    "suspicious": 0.0, "other": 0.1,
+}
+
+
+def stage_for(category: str | None) -> str:
+    """initial | screening | interview | offer | closed"""
+    return _STAGE_BY_CATEGORY.get((category or "").lower(), "initial")
+
+
+def importance_for(category: str | None, *, human: bool = True, awaiting: bool = False) -> float:
+    base = _IMPORTANCE.get((category or "other").lower(), 0.1)
+    score = base if human else min(base, 0.2)
+    if awaiting:
+        score = min(1.0, score + 0.1)
+    return round(score, 2)
 _DATE_FMT = "%a, %d %b %Y, %H:%M"
 
 
@@ -69,6 +111,8 @@ class ThreadState:
     label: str
     awaiting_reply: bool
     stalled_days: float
+    stage: str = "initial"
+    importance: float = 0.0
 
     @property
     def stalled(self) -> bool:
@@ -151,10 +195,13 @@ def triage(
                 label=label_for(cat),
                 awaiting_reply=awaits,
                 stalled_days=round(max(0.0, age_days - stall_after_days), 1) if awaits else 0.0,
+                stage=stage_for(cat),
+                importance=importance_for(cat, human=human, awaiting=awaits),
             )
         )
 
-    out.sort(key=lambda t: (not t.awaiting_reply, -t.stalled_days, -(t.last_at.timestamp() if t.last_at else 0)))
+    out.sort(key=lambda t: (not t.awaiting_reply, -t.importance, -t.stalled_days,
+                            -(t.last_at.timestamp() if t.last_at else 0)))
     return out
 
 

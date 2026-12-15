@@ -35,7 +35,8 @@ All scripts run with the project venv:
 | `analysis/analyze_inbox.py` | category breakdown of the last sweep |
 | `analysis/categorize_inbox.py` | tag an inbox snapshot |
 | `analysis/build_report.py` | build the HTML/CSV recruitment report |
-| `analysis/triage.py` | thread-level triage: reply owed, follow-up debt, suggested label |
+| `analysis/triage.py` | thread-level triage: reply owed, follow-up debt, stage, importance, label |
+| `analysis/eval_classifier.py` | classifier accuracy report over the 24 labelled fixtures |
 
 ## scripts/launchd.sh
 

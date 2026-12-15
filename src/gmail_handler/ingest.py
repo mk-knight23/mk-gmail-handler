@@ -15,6 +15,7 @@ import hashlib
 import time
 
 from .classify import classify
+from .textutil import html_to_text
 from .threads import normalise_subject, parse_date, thread_key
 
 _LABEL_PREFIX = "Recruit/"
@@ -52,7 +53,7 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
                 snippet, has_attachment, category, confidence, processed_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mid, thread_id(subject, email), "in", email, r.get("name") or "",
-             subject, received_at, (r.get("snippet") or "")[:500],
+             subject, received_at, html_to_text(r.get("snippet") or "")[:500],
              1 if r.get("attach") else 0, c.category, float(getattr(c, "confidence", 0) or 0),
              now),
         )

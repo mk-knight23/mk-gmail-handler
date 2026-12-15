@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from gmail_handler.classify import classify                      # noqa: E402
 from gmail_handler.config import load_config                     # noqa: E402
+from gmail_handler.extract import extract_facts, remote_note     # noqa: E402
 from gmail_handler.db import audit, init_db, kv_get, kv_set      # noqa: E402
 from gmail_handler.knowledge import KnowledgeBase                # noqa: E402
 from gmail_handler.matching import match_message                 # noqa: E402
@@ -269,6 +270,10 @@ def main() -> int:
         elif re.search(r"questionnaire|complete a brief|export control", snip):
             ctx = "I'll complete the questionnaire and send it back today."
 
+        facts = extract_facts(f"{subject} {r.get('snippet') or ''}")
+        if not ctx and facts.get("work_mode") in ("onsite", "hybrid"):
+            ctx = remote_note(facts)
+
         reply = build_outreach(
             kb, seed=key, recruiter=r.get("name", "") or "",
             recruiter_email=email,
@@ -284,6 +289,7 @@ def main() -> int:
                      "company": m.company, "role": m.title,
                      "matched": bool(m.matched),
                      "match_confidence": round(float(m.confidence or 0), 2),
+                     "facts": facts if facts.get("rate") or facts.get("location") else None,
                      "injection": bool(c.injection),
                      "suspicious": list(c.suspicious_signals or []),
                      "reply_subject": reply.subject, "body": reply.body,

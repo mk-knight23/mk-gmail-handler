@@ -251,6 +251,20 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.11.0 — features borrowed from the GitHub research
+
+- New `extract.py`: structured facts from recruiter mail — rate (currency,
+  low/high, unit), location, work mode (remote/hybrid/onsite), timezone,
+  deadline. Plus `remote_note()`: polite remote line for on-site/hybrid roles.
+- Hourly replies add that remote note when a role is on-site/hybrid (context line).
+- `threads.py`: **conversation stage** (initial → screening → interview → offer →
+  closed) and **importance score** (0–1) on every ThreadState; triage sorts by
+  urgency then importance and prints both.
+- `textutil.html_to_text()` — HTML-stripping helper; ingest stores cleaned snippets.
+- New `scripts/analysis/eval_classifier.py` — accuracy report over the 24
+  labelled fixtures: **24/24, 100 %**.
+- Tests: 204 → **215**.
+
 ### 0.10.0 — reliability fixes from the audit
 
 - **Mode bug fixed**: the scheduler honoured a stale `kv reply_mode='send'`

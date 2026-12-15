@@ -63,6 +63,10 @@ def main() -> int:
     print(f"messages: {len(rows)}   threads: {len(states)}")
     print(f"awaiting reply: {len(awaiting)}   follow-up debt: {len(debt)}")
     print("labels:", dict(labels))
+    stages: dict[str, int] = {}
+    for s in states:
+        stages[s.stage] = stages.get(s.stage, 0) + 1
+    print("stages:", stages)
     if debt:
         print(f"\n--- follow-up debt (quiet > {args.stalled:g} days) ---")
         for s in debt[: args.limit]:
@@ -70,7 +74,8 @@ def main() -> int:
     if awaiting:
         print(f"\n--- awaiting reply ---")
         for s in awaiting[: args.limit]:
-            print(f"  {s.counterpart[:38]:<38} {s.label:<20} {s.subject[:46]}")
+            print(f"  [{s.importance:.2f}] {s.stage:<9} {s.counterpart[:34]:<34} "
+                  f"{s.label:<20} {s.subject[:40]}")
     return 0
 
 
