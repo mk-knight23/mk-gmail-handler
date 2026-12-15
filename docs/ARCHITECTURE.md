@@ -33,6 +33,7 @@ what may be sent; language models only draft the wording.**
 | `resumes.py` | 3 resume families × 2 styles, ATS text, role-based selection |
 | `outreach.py` | reply assembly (identity, links, hook line, CTA); hooks live here |
 | `threads.py` | thread-level triage: who spoke last, reply owed, follow-up debt |
+| `ingest.py` | persist sweep rows into `messages`/`threads`; awaiting-reply query |
 | `policy.py` | the permission engine — the only thing that can authorise a send |
 | `timeslots.py` | parses proposed interview times, finds free slots |
 | `pipeline.py` | orchestration, idempotency, labels, calendar writes |

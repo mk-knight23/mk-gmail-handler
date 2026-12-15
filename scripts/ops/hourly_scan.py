@@ -129,9 +129,19 @@ def main() -> int:
         return 1
 
     rows = snap.get("rows", [])
+
+    # Persist thread + message state so "what do we owe a reply to" is answerable.
+    try:
+        from gmail_handler.ingest import record_sweep
+        ingested = record_sweep(conn, rows)
+    except Exception as exc:                              # noqa: BLE001
+        ingested = {"messages_new": 0, "threads": 0, "error": str(exc)[:150]}
+
     stats = {"scanned": len(rows), "new": 0, "eligible": 0, "skipped_robot": 0,
              "skipped_other": 0, "sent": 0, "drafted": 0, "failed": 0,
-             "interviews": 0, "rejections": 0, "replies": []}
+             "interviews": 0, "rejections": 0, "replies": [],
+             "threads": ingested.get("threads", 0),
+             "messages_new": ingested.get("messages_new", 0)}
 
     plan = []
     seen_people: set[str] = set()

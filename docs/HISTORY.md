@@ -251,6 +251,15 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.4.0 — live thread state
+
+- New `ingest.py`: sweep rows → `messages` + `threads` tables (idempotent).
+- `hourly_scan.py` now persists thread state on every run (`threads`, `messages_new` in stats).
+- `awaiting_reply_threads()` — human sender + actionable category + not in `send_ledger`.
+- New CLI command: `mkgh triage` (JSON summary of threads owed a reply).
+- Dashboard `/api/summary` gains `awaiting_reply`.
+- Tests: 184 → **190**.
+
 ### 0.3.0 — consolidation + thread-level triage
 
 - Merged `hooks.py` into `outreach.py` (one reply-composition module).

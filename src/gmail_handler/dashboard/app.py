@@ -18,6 +18,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 
 
 def _summary(conn) -> dict:
+    from ..ingest import awaiting_reply_threads
+
     q = lambda sql, *a: conn.execute(sql, a).fetchone()["c"]  # noqa: E731
     return {
         "applications_total": q("SELECT COUNT(*) c FROM applications"),
@@ -41,6 +43,7 @@ def _summary(conn) -> dict:
         "followups_due": q(
             "SELECT COUNT(*) c FROM threads WHERE status='open' AND "
             "followups_sent < 2"),
+        "awaiting_reply": len(awaiting_reply_threads(conn)),
         "needs_approval": q(
             "SELECT COUNT(*) c FROM approvals WHERE resolved_at IS NULL"),
         "failures": q(

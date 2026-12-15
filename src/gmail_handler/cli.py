@@ -211,6 +211,27 @@ def cmd_status(args) -> int:
     return 0
 
 
+def cmd_triage(args) -> int:
+    """Thread-level triage: what do we owe a reply to?"""
+    from .ingest import awaiting_reply_threads
+
+    cfg, conn = _ctx(args)
+    q = lambda sql: conn.execute(sql).fetchone()["c"]  # noqa: E731
+    awaiting = awaiting_reply_threads(conn, limit=args.limit)
+    out = {
+        "threads": q("SELECT COUNT(*) c FROM threads"),
+        "messages": q("SELECT COUNT(*) c FROM messages"),
+        "awaiting_reply": len(awaiting),
+        "top": [
+            {"counterpart": r["counterpart"], "category": r["category"],
+             "subject": (r["subject"] or "")[:80]}
+            for r in awaiting
+        ],
+    }
+    jprint(out)
+    return 0
+
+
 def cmd_mode(args) -> int:
     cfg, conn = _ctx(args)
     if not args.value:
@@ -422,6 +443,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("status", help="counts + recent activity")
     sp.set_defaults(func=cmd_status)
+
+    sp = sub.add_parser("triage", help="thread-level triage: reply owed?")
+    sp.add_argument("--limit", type=int, default=20)
+    sp.set_defaults(func=cmd_triage)
 
     sp = sub.add_parser("mode", help="get/set automation mode")
     sp.add_argument("value", nargs="?")

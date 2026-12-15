@@ -59,7 +59,7 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 | Google Calendar | implemented, not yet exercised |
 | Dashboard | working, localhost:8787 |
 | launchd deployment | installed (hourly job + dashboard) |
-| Test suite | **184 passing** |
+| Test suite | **190 passing** |
 
 **The one blocker:** Google deleted the OAuth client this machine was using
 (`authError=deleted_client`). Mail runs through the signed-in Chrome profile.
@@ -205,6 +205,7 @@ Deterministic code, not the language model, decides whether mail may be sent.
 | `src/gmail_handler/resumes.py` | Resume library, ATS text, role-based selection |
 | `src/gmail_handler/outreach.py` | Reply assembly + hooks, calls-to-action, subject shaping |
 | `src/gmail_handler/threads.py` | Thread-level triage: reply owed, follow-up debt |
+| `src/gmail_handler/ingest.py` | Persist messages/threads; awaiting-reply query |
 | `src/gmail_handler/policy.py` | Permission engine — the only thing that can authorise a send |
 | `src/gmail_handler/timeslots.py` | Proposed-time parsing; free-slot proposal |
 | `src/gmail_handler/pipeline.py` | Orchestration; idempotence; labels; calendar writes |
@@ -236,6 +237,7 @@ approvals list|show|approve|reject <decision_id>
 followups [--create]
 dashboard [--port N]
 simulate [--mode ...] [--json]
+triage [--limit N]        thread triage: what do we owe a reply to?
 test [-k EXPR]
 ```
 
