@@ -24,7 +24,7 @@ writes to them.
 | Rejections handled | 37 |
 | Tests | **215 passing** |
 
-**Live**: [public report](https://mk-knight23.github.io/mk-gmail-handler-report/) ·
+**Report**: local `site/index.html` (generated in this repository) ·
 health check `./.venv/bin/python mk_gmail_handler.py check`
 
 ```
@@ -65,7 +65,7 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 | What | Where |
 |---|---|
 | Product repo (private) | https://github.com/mk-knight23/mk-gmail-handler |
-| Public report site (GitHub Pages) | https://mk-knight23.github.io/mk-gmail-handler-report/ |
+| Static report | `site/index.html` — local/private; no separate repository |
 | Live dashboard (tunnel) | `./scripts/launchd.sh status` prints the current URL |
 | Companion product — MK AutoApply | `/Users/mkazi/mk-autoapply` (source of the application ledger) |
 
@@ -310,3 +310,7 @@ Keychain token storage.
 - Proposed interview times are parsed from English text. Ambiguous → ask, never guess.
 - The classifier is rule-based and auditable; novel phrasings fall to `other`.
 - Attachment safety checks presence and type, not content.
+
+## Single-repository reporting
+
+The report generator and its output live in this private repository. The scheduled report job refreshes `site/index.html` locally, without copying to another clone or pushing to GitHub Pages. The former `mk-gmail-handler-report` repository is legacy and must not be used by runtime code. Retire its Pages deployment after verifying the local cutover. Do not make this repository public to host a report: any future public report must be explicitly authorized and aggregate-only.
