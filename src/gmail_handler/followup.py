@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 
 from . import compose, policy
@@ -16,6 +17,21 @@ from .db import audit
 from .knowledge import KnowledgeBase
 
 INACTIVE_STATUSES = ("open",)
+
+# "Update on your application…", "Clayco Update – …", "Important information
+# about your application…" — these carry the rejection text past the snippet
+# we store, so the classifier can miss them. Never follow up on one.
+_REJECTION_HINT = re.compile(
+    r"(update[s]?\s+(?:on\s+)?(?:your\s+|my\s+)?application"
+    r"|application\s+(?:status|update)"
+    r"|important information about your application"
+    r"|update\s+[-–—])",
+    re.I,
+)
+
+
+def looks_like_rejection(subject: str, snippet: str = "") -> bool:
+    return bool(_REJECTION_HINT.search(subject or ""))
 
 
 def threads_due(conn, cfg, now: float | None = None) -> list:
@@ -51,6 +67,11 @@ def threads_due(conn, cfg, now: float | None = None) -> list:
             (t["id"],),
         ).fetchall()]
         if any(c in exclude for c in cats):
+            continue
+        latest = conn.execute(
+            "SELECT subject FROM messages WHERE thread_id=? ORDER BY received_at DESC LIMIT 1",
+            (t["id"],)).fetchone()
+        if latest and looks_like_rejection(latest["subject"] or ""):
             continue
         if not t["application_id"]:
             # Only chase threads we can tie to a real application.

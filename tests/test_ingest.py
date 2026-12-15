@@ -88,3 +88,52 @@ def test_open_thread_stays_open(conn):
     out = record_sweep(conn, rows)
     assert out["closed"] == 0
     assert conn.execute("SELECT status FROM threads").fetchone()["status"] == "open"
+
+
+def _app(conn, company, title="AI Engineer"):
+    from gmail_handler.matching import norm_company
+    conn.execute(
+        "INSERT INTO applications (row_hash, company, company_norm, title, status, applied_at, imported_at) "
+        "VALUES (?,?,?,?,'submitted',?,?)",
+        (f"h-{company}", company, norm_company(company), title, 0, 0))
+    conn.commit()
+    return conn.execute("SELECT id FROM applications WHERE company=?", (company,)).fetchone()["id"]
+
+
+def test_link_threads_sets_application_id(conn):
+    from gmail_handler.ingest import link_threads
+    app_id = _app(conn, "Scaled Cognition")
+    rows = [_row("talent@scaledcognition.com", "Update on your application to Scaled Cognition",
+                 "Thank you for applying for the Forward Deployed Engineer role at Scaled Cognition")]
+    record_sweep(conn, rows)
+    linked = link_threads(conn)
+    assert linked == 1
+    got = conn.execute("SELECT application_id FROM threads").fetchone()["application_id"]
+    assert got == app_id
+
+
+def test_mark_outbound_sets_last_outbound(conn):
+    from gmail_handler.ingest import mark_outbound
+    rows = [_row("priya.raman@stripe.com", "Interview invitation",
+                 "We would like to schedule an interview")]
+    record_sweep(conn, rows)
+    conn.execute(
+        "INSERT INTO decisions (idempotency_key, message_id, thread_id, category, action, "
+        "confidence, reasons, status, created_at, updated_at) "
+        "VALUES ('k2','m2','t2','interview_invitation','reply',1.0,'[]','sent',0,0)")
+    conn.execute(
+        "INSERT INTO send_ledger (decision_id, sent_at, to_addr, thread_id, gmail_message_id, "
+        "subject, body_hash) VALUES (1, 1700000000, 'priya.raman@stripe.com','','','Re: x','h')")
+    conn.commit()
+    assert mark_outbound(conn) == 1
+    lo = conn.execute("SELECT last_outbound FROM threads").fetchone()["last_outbound"]
+    assert lo == 1700000000
+
+
+def test_followup_rejection_guard():
+    from gmail_handler.followup import looks_like_rejection
+    assert looks_like_rejection("Update on your application to Scaled Cognition")
+    assert looks_like_rejection("Clayco Update - Integrations Engineer")
+    assert looks_like_rejection("N-iX - updates on application of Kazi Musharraf")
+    assert not looks_like_rejection("Interview invitation — Senior AI Engineer")
+    assert not looks_like_rejection("Thank you for applying to Acme")

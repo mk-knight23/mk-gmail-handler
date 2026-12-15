@@ -251,6 +251,21 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.9.0 — threads linked to applications, scheduled site publish
+
+- `ingest.link_threads()` — matches threads to submitted applications
+  (`threads.application_id`): **573 of 1,148 threads linked**.
+- `ingest.mark_outbound()` — sets `last_outbound` from `send_ledger` (37 threads),
+  so the follow-up engine knows which threads we already answered.
+- Follow-up safety: `followup.looks_like_rejection()` — "Update on your
+  application…" / "… Update – …" subjects are never chased (their rejection text
+  sits past the stored snippet and the classifier misses it).
+- `hourly_scan` now runs link + outbound marking every hour.
+- New launchd job `com.mkazi.recruitagent.site` (every 6 h):
+  `scripts/ops/publish_site.sh` rebuilds the site and pushes to GitHub Pages
+  when something changed. Report repo cloned to `/Users/mkazi/mk-gmail-handler-report`.
+- Tests: 192 → **195**.
+
 ### 0.8.0 — research-driven upgrade + funnel website
 
 - Research pass across Gmail guidelines, 2025-26 cold-email benchmarks and

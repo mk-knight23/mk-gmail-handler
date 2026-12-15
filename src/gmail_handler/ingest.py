@@ -143,3 +143,58 @@ def awaiting_reply_threads(conn, limit: int = 20) -> list[dict]:
 
     out.sort(key=lambda d: -(d.get("last_inbound") or 0))
     return out[:limit]
+
+
+def link_threads(conn, *, limit: int | None = None) -> int:
+    """Match open threads to submitted applications (sets threads.application_id)."""
+    from .matching import match_message
+
+    sql = ("SELECT t.id, t.subject FROM threads t "
+           "WHERE t.application_id IS NULL")
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    rows = conn.execute(sql).fetchall()
+
+    linked = 0
+    for t in rows:
+        msg = conn.execute(
+            "SELECT from_addr, from_name, subject, snippet FROM messages "
+            "WHERE thread_id=? ORDER BY received_at DESC LIMIT 1", (t["id"],)
+        ).fetchone()
+        if not msg:
+            continue
+        m = match_message(conn, subject=msg["subject"] or "", body=msg["snippet"] or "",
+                          from_addr=msg["from_addr"] or "", from_name=msg["from_name"] or "")
+        if m.matched:
+            import json as _json
+            conn.execute(
+                "UPDATE threads SET application_id=?, match_confidence=?, match_signals=? "
+                "WHERE id=?",
+                (m.application_id, float(m.confidence or 0),
+                 _json.dumps(m.signals or []), t["id"]))
+            linked += 1
+    conn.commit()
+    return linked
+
+
+def mark_outbound(conn) -> int:
+    """Set threads.last_outbound from send_ledger for threads we have replied to."""
+    latest = {}
+    for r in conn.execute("SELECT thread_id, from_addr FROM messages "
+                          "ORDER BY received_at ASC"):
+        latest[r["thread_id"]] = (r["from_addr"] or "").lower()
+
+    sent: dict[str, float] = {}
+    for r in conn.execute("SELECT to_addr, MAX(sent_at) m FROM send_ledger GROUP BY lower(to_addr)"):
+        if r["to_addr"]:
+            sent[(r["to_addr"] or "").lower()] = r["m"] or 0
+
+    updated = 0
+    for tid, addr in latest.items():
+        if addr in sent:
+            cur = conn.execute("UPDATE threads SET last_outbound=? WHERE id=? "
+                               "AND (last_outbound IS NULL OR last_outbound < ?)",
+                               (sent[addr], tid, sent[addr]))
+            updated += cur.rowcount or 0
+    conn.commit()
+    return updated

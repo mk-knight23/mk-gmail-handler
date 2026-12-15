@@ -132,8 +132,10 @@ def main() -> int:
 
     # Persist thread + message state so "what do we owe a reply to" is answerable.
     try:
-        from gmail_handler.ingest import record_sweep
+        from gmail_handler.ingest import link_threads, mark_outbound, record_sweep
         ingested = record_sweep(conn, rows)
+        ingested["linked"] = link_threads(conn)
+        ingested["outbound"] = mark_outbound(conn)
     except Exception as exc:                              # noqa: BLE001
         ingested = {"messages_new": 0, "threads": 0, "error": str(exc)[:150]}
 

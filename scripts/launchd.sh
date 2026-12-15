@@ -9,7 +9,7 @@ set -euo pipefail
 
 PROJ="/Users/mkazi/mk-gmail-handler"
 AGENTS="$HOME/Library/LaunchAgents"
-JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard" "com.mkazi.recruitagent.tunnel")
+JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard" "com.mkazi.recruitagent.tunnel" "com.mkazi.recruitagent.site")
 
 mkdir -p "$PROJ/logs"
 

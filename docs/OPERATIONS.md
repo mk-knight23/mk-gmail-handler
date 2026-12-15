@@ -112,3 +112,10 @@ cd site && git ...   # or copy index.html into the mk-gmail-handler-report repo'
 ```
 
 Public URL: https://mk-knight23.github.io/mk-gmail-handler-report/
+
+### Scheduled report publish
+
+`com.mkazi.recruitagent.site` runs `scripts/ops/publish_site.sh` every 6 hours:
+rebuilds `site/index.html` from the DB and pushes it to
+`/Users/mkazi/mk-gmail-handler-report` (branch `gh-pages`) only when it changed.
+Logs: `logs/site.out.log`.
