@@ -71,6 +71,7 @@ TEMPLATE = """<!DOCTYPE html>
 </header>
 <main>
   <div class="kpis" id="kpis"></div>
+  <section><h2>Conversion funnel</h2><div id="funnel"></div></section>
   <section><h2>Interviews &amp; assessments <small id="n-i"></small></h2>
     <table id="t-i"><thead><tr><th>From</th><th>Subject</th><th>Type</th><th>When</th></tr></thead><tbody></tbody></table></section>
   <section><h2>Replies sent <small id="n-r"></small></h2>
@@ -100,6 +101,7 @@ $('#kpis').innerHTML = [
   kpi('Replies sent', S.sends, 'hot'),
   kpi('Rejections', S.rejections, 'bad'),
   kpi('Awaiting reply', S.awaiting_reply),
+  kpi('Reply rate', (S.response_rate||0)+'%'),
 ].join('');
 $('#n-i').textContent = `(${I.interviews.length})`;
 rows('#t-i', I.interviews, [r=>esc(r.from||r.from_name||''), r=>esc(r.subject||''),
@@ -108,6 +110,15 @@ $('#n-r').textContent = `(${I.replies.length})`;
 rows('#t-r', I.replies, [r=>esc(r.to||''), r=>esc(r.subject||''), r=>`<span class="muted">${esc(r.at)}</span>`]);
 $('#n-j').textContent = `(${I.rejections.length})`;
 rows('#t-j', I.rejections, [r=>esc(r.from||r.from_name||''), r=>esc(r.subject||''), r=>`<span class="muted">${esc(r.at)}</span>`]);
+const F = [['Applications submitted', S.applications_submitted, ''],
+  ['Recruiter replies', S.recruiter_responses, (S.response_rate||0)+'% of applications'],
+  ['Interview invitations', S.interview_invitations, (S.interview_rate||0)+'% of replies'],
+  ['Replies sent by agent', S.sends, 'outbound']];
+const fmax = Math.max(1, ...F.map(r=>r[1]||0));
+$('#funnel').innerHTML = F.map(([k,v,sub])=>`<div style="margin:10px 0">
+  <div style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(k)} <span class="muted" style="font-size:12px">${esc(sub)}</span></span>
+  <strong style="color:var(--gold-deep)">${v==null?'—':esc(v)}</strong></div>
+  <div class="bar" style="height:10px"><span style="width:${Math.round((v||0)/fmax*100)}%"></span></div></div>`).join('');
 const cats = I.categories||[], max = Math.max(1,...cats.map(c=>c.n));
 $('#n-c').textContent = `(${I.acknowledged} acknowledgements)`;
 $('#cats').innerHTML = cats.slice(0,10).map(c=>`<div style="margin:6px 0">

@@ -72,8 +72,10 @@ reply:
 
 followup:
   enabled: true
-  first_after_hours: 96          # ~4 days of silence
-  min_gap_hours: 96
+  # Research (2025-26 benchmarks): first follow-up 5-7 business days after
+  # sending; then wait a full 7 days before the second. Never more than two.
+  first_after_hours: 120         # ~5 business days of silence
+  min_gap_hours: 168             # 7 days between follow-ups
   max_followups: 2
   exclude_categories:
     - rejection

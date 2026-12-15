@@ -78,6 +78,11 @@
   <div class="kpis" id="kpis"></div>
 
   <section>
+    <h2>Conversion funnel</h2>
+    <div id="funnel"></div>
+  </section>
+
+  <section>
     <h2>Interviews &amp; assessments <small id="n-interviews"></small></h2>
     <table id="t-interviews"><thead><tr><th>From</th><th>Subject</th><th>Type</th><th>When</th></tr></thead><tbody></tbody></table>
   </section>
@@ -173,6 +178,24 @@ function renderInsights(i){
   $('#foot').textContent = `data generated ${i.generated_at} · auto-refresh 20s`;
 }
 
+function renderFunnel(s){
+  const rows = [
+    ['Applications submitted', s.applications_submitted, ''],
+    ['Recruiter replies', s.recruiter_responses, (s.response_rate||0)+'% of applications'],
+    ['Interview invitations', s.interview_invitations, (s.interview_rate||0)+'% of replies'],
+    ['Replies sent by agent', s.sends, 'outbound'],
+  ];
+  const max = Math.max(1, ...rows.map(r => r[1]||0));
+  $('#funnel').innerHTML = rows.map(([k,v,sub]) => `
+    <div style="margin:10px 0">
+      <div style="display:flex;justify-content:space-between;font-size:14px">
+        <span>${esc(k)} <span class="muted" style="font-size:12px">${esc(sub)}</span></span>
+        <strong style="color:var(--gold-deep)">${v==null?'—':esc(v)}</strong>
+      </div>
+      <div class="bar" style="height:10px"><span style="width:${Math.round((v||0)/max*100)}%"></span></div>
+    </div>`).join('');
+}
+
 function renderBanner(s){
   const b = $('#banner');
   if (s.paused) { b.className='banner paused'; b.textContent='Automation is PAUSED. Nothing will be sent or drafted.'; }
@@ -234,7 +257,7 @@ async function refresh(){
   try {
     const [s, i, a, p] = await Promise.all([
       api('/api/summary'), api('/api/insights'), api('/api/activity'), api('/api/approvals')]);
-    renderKpis(s); renderBanner(s); renderInsights(i); renderActivity(a); renderApprovals(p);
+    renderKpis(s); renderFunnel(s); renderBanner(s); renderInsights(i); renderActivity(a); renderApprovals(p);
     $('#status-line').textContent =
       `mode ${s.mode || 'config default'} · last run ${s.last_run ? new Date(s.last_run*1000).toLocaleString() : 'never'}`;
     $('#pulse').style.color = s.paused ? '#b45309' : '#c9a227';

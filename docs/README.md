@@ -8,6 +8,7 @@ Start here if you are new to this repo.
 | [OPERATIONS.md](OPERATIONS.md) | run, pause, debug or restart the agent |
 | [SECURITY.md](SECURITY.md) | know what is protected and how |
 | [REPLY-PLAYBOOK.md](REPLY-PLAYBOOK.md) | know exactly what the agent writes, and why |
+| [RESEARCH.md](RESEARCH.md) | research findings → product changes |
 | [HISTORY.md](HISTORY.md) | product history, discovery notes and changelog |
 | [scripts/README.md](../scripts/README.md) | find the right script for a job |
 

@@ -47,6 +47,17 @@ def _summary(conn) -> dict:
         "failures": q(
             "SELECT COUNT(*) c FROM decisions WHERE status LIKE '%fail%'"),
         "sends": q("SELECT COUNT(*) c FROM send_ledger"),
+        "response_rate": round(
+            100.0 * (q("SELECT COUNT(DISTINCT thread_id) c FROM messages "
+                       "WHERE direction='in' AND category IS NOT NULL")
+                     or 0) / max(1, q("SELECT COUNT(*) c FROM applications "
+                                      "WHERE status IN ('submitted','applied','unknown_result_after_submit')")),
+            1),
+        "interview_rate": round(
+            100.0 * (q("SELECT COUNT(*) c FROM messages WHERE category IN "
+                       "('interview_invitation','interview_scheduling')") or 0)
+            / max(1, q("SELECT COUNT(DISTINCT thread_id) c FROM messages "
+                       "WHERE direction='in' AND category IS NOT NULL")), 1),
         "paused": kv_get(conn, "paused", "0") == "1",
         "mode": kv_get(conn, "mode_override", "") or "",
         "last_run": kv_get(conn, "last_run_at", ""),

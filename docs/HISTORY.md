@@ -251,6 +251,17 @@ relational database and imports the CSV idempotently (content-hashed rows).
 
 ## Changelog
 
+### 0.8.0 — research-driven upgrade + funnel website
+
+- Research pass across Gmail guidelines, 2025-26 cold-email benchmarks and
+  recruiter-ghosting playbooks → `docs/RESEARCH.md`.
+- Follow-up cadence: first nudge 96h → **120h** (5 business days), gap
+  96h → **168h** (7 days), still max 2.
+- Follow-up wording: "so I can plan accordingly" (ghosting-playbook finding).
+- Website (live + GitHub Pages): **conversion funnel** section; `response_rate`
+  (53.2%) and `interview_rate` (1.0%) metrics; reply-rate KPI.
+- README: "At a glance" product snapshot.
+
 ### 0.7.0 — Git repo, shared knowledge base, GitHub Pages
 
 - Repo pushed to GitHub: **mk-knight23/mk-gmail-handler** (private).

@@ -12,6 +12,21 @@ It is a **separate product** that depends on **MK AutoApply** (which finds jobs
 and submits applications). It reads AutoApply's ledger and profile, and never
 writes to them.
 
+## At a glance
+
+| Metric | Value |
+|---|---|
+| Applications submitted (MK AutoApply ledger) | 2,157 |
+| Recruiter responses ingested | 1,148 threads / 1,314 messages |
+| Reply rate | **53.2 %** |
+| Interview invitations | 11 |
+| Replies sent by the agent | 27 |
+| Rejections handled | 37 |
+| Tests | **192 passing** |
+
+**Live**: [public report](https://mk-knight23.github.io/mk-gmail-handler-report/) ·
+health check `./.venv/bin/python mk_gmail_handler.py check`
+
 ```
 MK AutoApply  ──submits──▶  employer ATS
       │
@@ -40,6 +55,7 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 | [SECURITY.md](docs/SECURITY.md) | what is protected and how |
 | [REPLY-PLAYBOOK.md](docs/REPLY-PLAYBOOK.md) | exactly what the agent writes |
 | [scripts/README.md](scripts/README.md) | which script does what |
+| [RESEARCH.md](docs/RESEARCH.md) | what the research said, and what we changed |
 | [HISTORY.md](docs/HISTORY.md) | product history, discovery notes and changelog |
 
 `make help` lists the one-word commands.

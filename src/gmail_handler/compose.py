@@ -384,7 +384,7 @@ def build_followup(
         f"Just circling back once more on this{rp}.\n\n"
         f"If there's no update yet, that's completely fine — I'll assume the process is still "
         f"ongoing and won't keep nudging. If the role has closed, I'd appreciate a quick note "
-        f"so I can focus my attention elsewhere.\n\n"
+        f"so I can plan accordingly and focus my attention elsewhere.\n\n"
         f"Thanks again for your time."
     )
     return Draft(subject=subj, body=f"{body}\n\n{so}\n", template="followup_2")
