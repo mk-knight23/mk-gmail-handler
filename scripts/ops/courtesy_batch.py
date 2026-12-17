@@ -97,8 +97,36 @@ Thank you for checking. I'm an Indian citizen and not currently authorized to wo
 If a role opens that fits without a clearance requirement, I'd be glad to be considered.
 
 """ + SIGN + "\n" + SIG),
-]
+    # 2026-12-17 additions ------------------------------------------------
+    ("chris.jensen@blueflag.co", "Hi Christian,",
+     "Principal Software Engineer (Cloud and AI Platforms)", "BlueFlag LLP", None),
+    ("Opportunities@e.actalentservices.com", "Hello,", None, "Actalent", None),
+    ("recruiting@webcreek.com", "Hello,",
+     "Mid-Level Full Stack Software Developer (React & Python)", "WebCreek",
+     """Hello,
 
+Thank you for the note — I'll complete the WebCreek screening questions for the Mid-Level Full Stack Software Developer (React & Python) role now.
+
+If the form doesn't come through on my side, could you send the link here?
+
+""" + SIGN + "\n" + SIG),
+    ("alexander.farr@clera-labs.com", "Hi Alex,", None, "Clera Labs",
+     """Hi Alex,
+
+Thanks for reaching out about the Coding Expert / AI Trainer project — I'm interested and will complete the qualification form now.
+
+I look forward to your thoughts after you review it.
+
+""" + SIGN + "\n" + SIG),
+    ("candidates@emails.avahr.com", "Hello,", "Integrations Engineer", "Branded Bills",
+     """Hello,
+
+Thank you for taking the time to review my application for the Integrations Engineer role at Branded Bills and for letting me know the outcome.
+
+I completely understand — I'd be glad to be considered for roles in future where LLM applications, agent systems or automation engineering are central.
+
+""" + SIGN + "\n" + SIG),
+]
 
 def already_sent(conn: sqlite3.Connection, addr: str) -> bool:
     return bool(conn.execute("SELECT 1 FROM send_ledger WHERE to_addr=?", (addr,)).fetchone())
