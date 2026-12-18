@@ -126,6 +126,9 @@ Thank you for taking the time to review my application for the Integrations Engi
 I completely understand — I'd be glad to be considered for roles in future where LLM applications, agent systems or automation engineering are central.
 
 """ + SIGN + "\n" + SIG),
+    # 2026-12-18 additions ------------------------------------------------
+    ("CnpcUsaCorporation.hr@adp.com", "Hello,", "AI Solutions Architect", "CNPC USA Corp", None),
+    ("TerraWorldwideLogisticsLlc.hr@adp.com", "Hello,", "Software Engineer", "Terra Worldwide Logistics", None),
 ]
 
 def already_sent(conn: sqlite3.Connection, addr: str) -> bool:

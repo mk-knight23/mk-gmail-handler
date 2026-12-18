@@ -104,6 +104,7 @@ def main() -> int:
     ap.add_argument("--dry", action="store_true", help="classify and plan only")
     ap.add_argument("--limit", type=int, default=MAX_REPLIES_PER_RUN)
     ap.add_argument("--lookback", type=int, default=LOOKBACK_HOURS_DEFAULT)
+    ap.add_argument("--snapshot", help="process this snapshot JSON instead of scraping")
     ap.add_argument("--full", action="store_true",
                     help="scan the whole inbox (paginated) instead of recent mail")
     args = ap.parse_args()
@@ -141,7 +142,10 @@ def main() -> int:
     if mode not in ("dry_run", "draft", "send"):
         mode = "draft"
 
-    snap = scrape(args.lookback, full=args.full)
+    if args.snapshot:
+        snap = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    else:
+        snap = scrape(args.lookback, full=args.full)
     if not snap.get("ok"):
         kv_set(conn, "last_run_at", str(time.time()))
         kv_set(conn, "last_run_error", str(snap.get("error", ""))[:500])
