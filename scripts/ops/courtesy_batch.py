@@ -129,6 +129,56 @@ I completely understand — I'd be glad to be considered for roles in future whe
     # 2026-12-18 additions ------------------------------------------------
     ("CnpcUsaCorporation.hr@adp.com", "Hello,", "AI Solutions Architect", "CNPC USA Corp", None),
     ("TerraWorldwideLogisticsLlc.hr@adp.com", "Hello,", "Software Engineer", "Terra Worldwide Logistics", None),
+    # 2026-12-18 wave 2 — remaining automated-adjacent human mailboxes ----------
+    ("apploi+289637195P+182318@apploi.co", "Hello,", "Head of Product",
+     "Marquis Health Consulting Services", None),
+    ("jobapplicant@collabera.com", "Hello,", "Full Stack Developer (34343)", "Collabera", None),
+    ("apply@nukudo.com", "Hello,", "Forward Deployed Engineer", "Aleph", None),
+    ("submissions@mapssg.com", "Hello,", "Remote Senior AI/.NET Engineer", None, None),
+    ("recruitinghop@gosnaphop.com", "Hello,", "Full Stack Developer", None, None),
+    ("rgomber@northhilltechnology.com", "Hello,", "AI Prompt Engineer", "Northhill Technology", None),
+    ("apploi+289194820P+153834@apploi.co", "Hello,", "AI Senior Automation Engineer",
+     "Saber Community Support and Development Office", None),
+    ("apploi+289183538P+153834@apploi.co", "Hello,", "AI Platform Lead",
+     "Saber Community Support and Development Office", None),
+    ("assessments@testgorilla.com", "Hello,", None, "DataMap",
+     """Hello,
+
+Thank you for the reminder — I'll complete the DataMap assessment.
+
+Could you confirm the deadline if there is one?
+
+""" + SIGN + "\n" + SIG),
+    ("pluto@mail.talentpluto.com", "Hello,", None, "Pluto",
+     """Hello,
+
+Thanks for the note that my application is incomplete — could you tell me what's missing so I can complete the next steps?
+
+""" + SIGN + "\n" + SIG),
+    ("hunter.engineering.hr.team@msg.clrco.com", "Hello,", None, "Hunter Engineering",
+     """Hello,
+
+Thank you for taking the time to review my application and for letting me know.
+
+If a role opens at Hunter Engineering that fits my background, I'd be glad to be considered.
+
+""" + SIGN + "\n" + SIG),
+    ("eimad@abidisolutions.com", "Hello,", "Machine Learning Engineer I", "Abidi Solutions",
+     """Hello,
+
+Thank you for the update on my application for the Machine Learning Engineer I role at Abidi Solutions — I appreciate you taking the time to review it.
+
+I'd be glad to be considered for future roles that fit my background.
+
+""" + SIGN + "\n" + SIG),
+    ("Feedback@taskforcetalent.com", "Hello,", None, "Task Force Talent",
+     """Hello,
+
+Thank you for taking the time to review my application and for letting me know.
+
+I'd be glad to be considered for future roles that fit my background in AI and automation.
+
+""" + SIGN + "\n" + SIG),
 ]
 
 def already_sent(conn: sqlite3.Connection, addr: str) -> bool:
