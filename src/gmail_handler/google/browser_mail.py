@@ -163,7 +163,10 @@ class BrowserMailer:
         self._dismiss_banners()
 
         try:
-            editor = page.locator(BODY_SEL).first
+            # .last = the newest composer (threads may hold an older draft);
+            # wait_for(visible) gives the reply box time to render after Reply.
+            editor = page.locator(BODY_SEL).last
+            editor.wait_for(state="visible", timeout=12000)
             editor.click(timeout=8000)
             editor.type(body, delay=1)
         except Exception as exc:
@@ -172,7 +175,7 @@ class BrowserMailer:
 
         typed = ""
         try:
-            typed = page.locator(BODY_SEL).first.inner_text(timeout=4000)
+            typed = page.locator(BODY_SEL).last.inner_text(timeout=4000)
         except Exception:
             pass
         if len(typed.strip()) < 40:
