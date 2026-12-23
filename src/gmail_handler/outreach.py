@@ -14,7 +14,6 @@ Two flavours:
 
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass
 
@@ -275,7 +274,6 @@ def build_outreach(
     g = _first_name(recruiter, recruiter_email)
     hello = f"Hi {g}," if g else "Hello,"
     who = kb.profile.get("fullName", "Kazi Musharraf")
-    site = kb.profile.get("website", "")
     role_phrase = f" for the {role} role" if role else ""
     at_company = f" at {company}" if company else ""
     company_line = _company_line(company, role)

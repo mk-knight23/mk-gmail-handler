@@ -19,7 +19,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +126,6 @@ class KnowledgeBase:
             )
 
         name = p.get("fullName")
-        headline = p.get("headline")
         years = p.get("yearsOfExperience")
         current = p.get("currentTitle")
         prev = p.get("previousCompany")

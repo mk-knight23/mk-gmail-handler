@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import subprocess
 import sys
 import time
@@ -31,7 +30,7 @@ from gmail_handler.outreach import build_outreach                  # noqa: E402
 
 import importlib.util                                        # noqa: E402
 spec = importlib.util.spec_from_file_location(
-    "hourly_scan", ROOT / "scripts" / "hourly_scan.py")
+    "hourly_scan", ROOT / "scripts" / "ops" / "hourly_scan.py")
 hourly = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hourly)
 
@@ -48,9 +47,11 @@ def main() -> int:
                        cfg.resume_verified_path)
 
     if cfg.stop_file.exists():
-        print("HALTED: STOP file present"); return 0
+        print("HALTED: STOP file present")
+        return 0
     if kv_get(conn, "paused", "0") == "1":
-        print("HALTED: paused"); return 0
+        print("HALTED: paused")
+        return 0
 
     batch = json.loads(Path(args.file).read_text())
     plan = []
@@ -131,7 +132,7 @@ def main() -> int:
     # ---- verify against Gmail's Sent folder -----------------------------
     snap = ROOT / "data" / "batch_sent_check.json"
     subprocess.run([
-        str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "browser_inbox.py"),
+        str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "ops" / "browser_inbox.py"),
         "--url", "https://mail.google.com/mail/u/0/#search/in%3Asent%20newer_than%3A1d",
         "--max", "30", "--pages", "1", "--fresh", "--out", str(snap),
     ], cwd=str(ROOT), capture_output=True, text=True, timeout=300)

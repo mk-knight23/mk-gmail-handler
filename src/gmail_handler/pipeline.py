@@ -262,15 +262,25 @@ class Processor:
                  json.dumps(match.signals if match else [])),
             )
         else:
+            reopen = (
+                prior_status == "closed"
+                and not is_self
+                and cls.category not in ("rejection", "offer", "spam", "suspicious")
+                and thread["closed_reason"] not in ("rejection", "offer")
+            )
             conn.execute(
                 "UPDATE threads SET last_inbound=?, "
                 "company_id=COALESCE(company_id,?), "
-                "application_id=COALESCE(application_id,?) "
+                "application_id=COALESCE(application_id,?), "
+                "status=CASE WHEN ? THEN 'open' ELSE status END, "
+                "closed_reason=CASE WHEN ? THEN NULL ELSE closed_reason END "
                 "WHERE id=?",
                 (now, company_id,
                  match.application_id if match and match.matched else None,
-                 msg.thread_id),
+                 int(reopen), int(reopen), msg.thread_id),
             )
+            if reopen:
+                prior_status = "open"
         thread = self._thread_row(msg.thread_id)
 
         # --- 6. knowledge lookup for questions -------------------------
@@ -411,48 +421,57 @@ class Processor:
         status = decision.action
 
         if decision.action == policy.SEND and draft is not None:
-            block = self.rate_limit_block(msg.thread_id)
-            dup = self._duplicate_send(msg.thread_id, draft.body)
-            if block:
-                decision.reasons.append(f"send blocked: {block}")
-                status = "rate_limited"
-            elif dup:
-                decision.reasons.append("identical reply already sent to this thread")
-                status = "duplicate_blocked"
-            elif self.gmail is None:
-                decision.reasons.append("no Gmail channel available")
-                status = "no_channel"
+            if self.stop_file_present() or self.paused():
+                decision.action = policy.HOLD
+                decision.reasons.append("halted immediately before send (STOP or paused)")
+                status = policy.HOLD
             else:
-                try:
-                    resp = self.gmail.send(
-                        to_addr=msg.from_addr,
-                        subject=draft.subject,
-                        body=draft.body,
-                        thread_id=msg.thread_id,
-                        in_reply_to=msg.rfc_message_id or None,
-                        references=msg.rfc_message_id or None,
-                        attachments=draft.attachments or None,
-                    )
-                    sent = True
-                    status = "sent"
-                    conn.execute(
-                        "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
-                        " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
-                        (decision_id, self.clock(), msg.from_addr, msg.thread_id,
-                         resp.get("id", ""), draft.subject,
-                         hashlib.sha256(draft.body.encode()).hexdigest()),
-                    )
-                    conn.execute(
-                        "UPDATE threads SET last_outbound=?, followups_sent=0 WHERE id=?",
-                        (self.clock(), msg.thread_id),
-                    )
-                    self._record_outbound(msg, draft)
-                except Exception as exc:                   # noqa: BLE001
-                    status = "send_failed"
-                    decision.reasons.append(f"send error: {exc}")
+                block = self.rate_limit_block(msg.thread_id)
+                dup = self._duplicate_send(msg.thread_id, draft.body)
+                if block:
+                    decision.reasons.append(f"send blocked: {block}")
+                    status = "rate_limited"
+                elif dup:
+                    decision.reasons.append("identical reply already sent to this thread")
+                    status = "duplicate_blocked"
+                elif self.gmail is None:
+                    decision.reasons.append("no Gmail channel available")
+                    status = "no_channel"
+                else:
+                    try:
+                        resp = self.gmail.send(
+                            to_addr=msg.from_addr,
+                            subject=draft.subject,
+                            body=draft.body,
+                            thread_id=msg.thread_id,
+                            in_reply_to=msg.rfc_message_id or None,
+                            references=msg.rfc_message_id or None,
+                            attachments=draft.attachments or None,
+                        )
+                        sent = True
+                        status = "sent"
+                        conn.execute(
+                            "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
+                            " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
+                            (decision_id, self.clock(), msg.from_addr, msg.thread_id,
+                             resp.get("id", ""), draft.subject,
+                             hashlib.sha256(draft.body.encode()).hexdigest()),
+                        )
+                        conn.execute(
+                            "UPDATE threads SET last_outbound=?, followups_sent=0 WHERE id=?",
+                            (self.clock(), msg.thread_id),
+                        )
+                        self._record_outbound(msg, draft)
+                    except Exception as exc:                   # noqa: BLE001
+                        status = "send_failed"
+                        decision.reasons.append(f"send error: {exc}")
 
         elif decision.action in (policy.DRAFT, policy.ESCALATE) and draft is not None:
-            if self.gmail is not None and self.mode() != "dry_run":
+            if self.stop_file_present() or self.paused():
+                decision.action = policy.HOLD
+                decision.reasons.append("halted immediately before draft (STOP or paused)")
+                status = policy.HOLD
+            elif self.gmail is not None and self.mode() != "dry_run":
                 try:
                     resp = self.gmail.create_draft(
                         to_addr=msg.from_addr,
@@ -639,18 +658,22 @@ class Processor:
                  query: str | None = None) -> dict:
         if self.gmail is None:
             return {"ok": False, "error": "no Gmail channel configured"}
-        if self.stop_file_present():
-            return {"ok": False, "error": "STOP file present"}
+        if self.stop_file_present() or self.paused():
+            return {"ok": False, "error": "halted: STOP or paused"}
 
         q = query or f"newer_than:{lookback_days}d -in:sent -in:drafts"
         ids = self.gmail.list_messages(q, max_results=max_messages)
         results = []
         for mid in ids:
+            if self.stop_file_present() or self.paused():
+                return {"ok": False, "error": "halted mid-run: STOP or paused", "results": results}
             try:
                 msg = self.gmail.get_message(mid)
             except Exception as exc:                        # noqa: BLE001
                 results.append({"message_id": mid, "error": str(exc)})
                 continue
+            if self.stop_file_present() or self.paused():
+                return {"ok": False, "error": "halted mid-run: STOP or paused", "results": results}
             if msg.from_addr.lower() == (self.cfg.account_email or "").lower():
                 continue
             try:

@@ -14,7 +14,6 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email import encoders
-from email.utils import parsedate_to_datetime
 from html import unescape
 from pathlib import Path
 from typing import Any
@@ -169,7 +168,7 @@ class GmailChannel:
     # ----------------------------------------------------------------- labels
     def list_labels(self) -> dict[str, str]:
         resp = self.service.users().labels().list(userId=self.user).execute()
-        return {l["name"]: l["id"] for l in resp.get("labels", [])}
+        return {lbl["name"]: lbl["id"] for lbl in resp.get("labels", [])}
 
     def ensure_label(self, name: str) -> str:
         if name in self._label_cache:

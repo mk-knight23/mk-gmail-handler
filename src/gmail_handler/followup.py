@@ -12,7 +12,7 @@ import json
 import re
 import time
 
-from . import compose, policy
+from . import compose
 from .db import audit
 from .knowledge import KnowledgeBase
 
@@ -48,7 +48,6 @@ def threads_due(conn, cfg, now: float | None = None) -> list:
             continue
         if (t["followups_sent"] or 0) >= max_fu:
             continue
-        last_in = t["last_inbound"] or t["first_seen"] or 0
         last_out = t["last_outbound"] or 0
         # Never follow up on a thread we owe a reply to.
         last_inbound_msg = conn.execute(

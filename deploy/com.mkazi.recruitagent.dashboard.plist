@@ -7,13 +7,13 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/mkazi/mk-gmail-handler/.venv/bin/python</string>
-        <string>/Users/mkazi/mk-gmail-handler/mk_gmail_handler.py</string>
+        <string>__MK_HANDLER_ROOT__/.venv/bin/python</string>
+        <string>__MK_HANDLER_ROOT__/mk_gmail_handler.py</string>
         <string>dashboard</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/mkazi/mk-gmail-handler</string>
+    <string>__MK_HANDLER_ROOT__</string>
 
     <key>EnvironmentVariables</key>
     <dict>
@@ -24,15 +24,17 @@
     </dict>
 
     <key>RunAtLoad</key>
+    <false/>
+    <key>Disabled</key>
     <true/>
     <key>KeepAlive</key>
-    <true/>
+    <false/>
     <key>ThrottleInterval</key>
     <integer>20</integer>
 
     <key>StandardOutPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/dashboard.out.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/dashboard.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/dashboard.err.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/dashboard.err.log</string>
 </dict>
 </plist>

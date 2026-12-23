@@ -67,7 +67,7 @@ class GoogleAuth:
         if not self.has_client_secret():
             raise AuthError(
                 f"No OAuth client secret at {self.client_secret_path}. "
-                "Provide one with `recruit authorize --client-secret PATH`."
+                "Provide one with `mk_gmail_handler.py authorize --client-secret PATH`."
             )
         flow = Flow.from_client_secrets_file(
             str(self.client_secret_path), scopes=SCOPES, redirect_uri=redirect_uri
@@ -138,11 +138,11 @@ class GoogleAuth:
     def credentials(self, refresh: bool = True) -> Credentials:
         payload = self.store.load()
         if not payload:
-            raise AuthError("Not authenticated. Run `recruit authorize`.")
+            raise AuthError("Not authenticated. Run `mk_gmail_handler.py authorize`.")
         creds = Credentials.from_authorized_user_info(payload, SCOPES)
         if refresh and (not creds.valid or not creds.token):
             if not creds.refresh_token:
-                raise AuthError("No refresh token; re-run `recruit authorize`.")
+                raise AuthError("No refresh token; re-run `mk_gmail_handler.py authorize`.")
             creds.refresh(Request())
             payload["token"] = creds.token
             self.store.save(payload)

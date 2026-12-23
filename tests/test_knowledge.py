@@ -55,17 +55,13 @@ def test_notice_period_from_answer_bank(kb):
     assert a.provenance == APPROVED
 
 
-def test_intent_detection():
+def test_intent_detection(kb):
     kb_intents = [
         ("tell me about yourself", "identity"),
         ("how many years of experience do you have", "experience_years"),
         ("what is your notice period", "notice_period"),
         ("are you authorized to work in the us", "sponsorship"),
     ]
-    from gmail_handler.knowledge import KnowledgeBase  # noqa: F401
-    from gmail_handler.config import load_config
-    c = load_config(reload=True)
-    kb = KnowledgeBase(c.profile_json_path, c.answers_json_path, c.resume_verified_path)
     for text, expected in kb_intents:
         intents = kb.detect_intents(text)
         assert expected in intents, f"{text!r} -> {intents}"

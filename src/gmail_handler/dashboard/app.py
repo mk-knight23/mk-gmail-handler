@@ -192,11 +192,23 @@ def make_handler(cfg):
                     supplied = m.group(1).strip()
             return bool(supplied) and hmac.compare_digest(supplied, TOKEN)
 
+        def _csrf_ok(self) -> bool:
+            # Require explicit non-simple header or matching X-CSRF-Token on POST.
+            tok = (self.headers.get("X-CSRF-Token") or self.headers.get("X-Dashboard-Token") or "").strip()
+            if tok and hmac.compare_digest(tok, TOKEN):
+                return True
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not re.fullmatch(r"https?://(127\.0\.0\.1|localhost)(:\d+)?", origin):
+                return False
+            return bool(self.headers.get("X-Requested-With") == "mkgh-dashboard")
+
         def _send(self, code: int, body: bytes, ctype: str, *, cookie: str = ""):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
             if cookie:
                 self.send_header("Set-Cookie", cookie)
             self.end_headers()
@@ -210,26 +222,39 @@ def make_handler(cfg):
             path = parsed.path
             if path == "/api/health":
                 from gmail_handler import __version__
-                return self._json({"ok": True, "ts": time.time(), "version": __version__})
+                paused = False
+                try:
+                    c = connect(cfg.db_path)
+                    try:
+                        paused = kv_get(c, "paused", "0") == "1"
+                    finally:
+                        c.close()
+                except Exception:
+                    pass
+                return self._json({
+                    "ok": True,
+                    "ts": time.time(),
+                    "version": __version__,
+                    "paused": paused,
+                    "stop_file": cfg.stop_file.exists(),
+                })
+            qs = parse_qs(parsed.query)
+            if not self._token_ok(qs):
+                return self._json({"error": "unauthorized",
+                                   "hint": "open /?t=<token> (see data/dashboard.token)"}, 401)
             if path in ("/report", "/report/"):
-                # Public, sanitized aggregate report (built by build_site.py).
-                # No recruiter names or addresses are ever in this file.
                 site = Path(cfg.db_path).resolve().parent.parent / "site" / "index.html"
                 if not site.exists():
                     return self._json({"error": "report not built yet"}, 404)
                 return self._send(200, site.read_text(encoding="utf-8").encode(),
                                   "text/html; charset=utf-8")
-            qs = parse_qs(parsed.query)
-            if not self._token_ok(qs):
-                return self._json({"error": "unauthorized",
-                                   "hint": "open /?t=<token> (see data/dashboard.token)"}, 401)
             conn = connect(cfg.db_path)
             try:
                 if path in ("/", "/index.html"):
                     html = (STATIC / "index.html").read_text(encoding="utf-8")
                     cookie = ""
                     if qs.get("t"):
-                        cookie = f"mkgh={TOKEN}; Path=/; HttpOnly; SameSite=Lax"
+                        cookie = f"mkgh={TOKEN}; Path=/; HttpOnly; SameSite=Strict"
                     self._send(200, html.encode(), "text/html; charset=utf-8", cookie=cookie)
                 elif path == "/api/summary":
                     self._json(_summary(conn))
@@ -251,6 +276,8 @@ def make_handler(cfg):
             path = parsed.path
             if not self._token_ok(parse_qs(parsed.query)):
                 return self._json({"error": "unauthorized"}, 401)
+            if not self._csrf_ok():
+                return self._json({"error": "csrf check failed"}, 403)
             length = int(self.headers.get("Content-Length") or 0)
             payload = json.loads(self.rfile.read(length) or b"{}")
             conn = connect(cfg.db_path)
@@ -286,7 +313,7 @@ def make_handler(cfg):
                     return self._json({"ok": True, "decision_id": did,
                                        "resolution": resolution,
                                        "note": "Approve marks intent; sending is done by "
-                                               "`recruit approvals approve <id>`"})
+                                               "`mk_gmail_handler.py approvals approve <id>`"})
                 return self._json({"error": "not found"}, 404)
             finally:
                 conn.close()

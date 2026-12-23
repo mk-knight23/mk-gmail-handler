@@ -10,13 +10,12 @@ from __future__ import annotations
 import csv
 import difflib
 import hashlib
-import json
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .classify import ATS_DOMAINS, is_ats_domain, is_free_mail
+from .classify import is_ats_domain, is_free_mail
 
 SUBMITTED_STATUSES = {"submitted", "applied", "unknown_result_after_submit"}
 

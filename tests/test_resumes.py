@@ -6,20 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from gmail_handler.config import load_config
 from gmail_handler.resumes import ResumeLibrary
 
-CFG = load_config()
-RESUME_DIR = Path(CFG.get("paths.resume_dir", ""))
 
-pytestmark = pytest.mark.skipif(
-    not RESUME_DIR.exists(), reason="AutoApply resume directory not present"
-)
-
-
-@pytest.fixture(scope="module")
-def lib() -> ResumeLibrary:
-    return ResumeLibrary(RESUME_DIR)
+@pytest.fixture
+def lib(cfg) -> ResumeLibrary:
+    return ResumeLibrary(cfg.resume_dir_path)
 
 
 def test_finds_all_variants(lib):

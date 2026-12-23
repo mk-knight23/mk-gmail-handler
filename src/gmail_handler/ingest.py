@@ -49,13 +49,14 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
 
         cur = conn.execute(
             """INSERT OR IGNORE INTO messages
-               (id, thread_id, direction, from_addr, from_name, subject, received_at,
-                snippet, has_attachment, category, confidence, processed_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (mid, thread_id(subject, email), "in", email, r.get("name") or "",
+               (id, thread_id, rfc_message_id, direction, from_addr, from_name, subject,
+                received_at, snippet, has_attachment, category, confidence,
+                injection_flag, processed_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (mid, thread_id(subject, email), f"sweep:{mid}", "in", email, r.get("name") or "",
              subject, received_at, html_to_text(r.get("snippet") or "")[:500],
              1 if r.get("attach") else 0, c.category, float(getattr(c, "confidence", 0) or 0),
-             now),
+             int(bool(getattr(c, "injection", False))), now),
         )
         if cur.rowcount:
             new_messages += 1
@@ -64,19 +65,42 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
         t = touched_threads.setdefault(tkey, {
             "subject": normalise_subject(subject) or subject,
             "first": received_at, "last_in": received_at,
+            "reopen": False,
         })
         t["first"] = min(t["first"], received_at)
         t["last_in"] = max(t["last_in"], received_at)
+        if c.category not in CLOSING_CATEGORIES:
+            t["reopen"] = True
 
     for tkey, t in touched_threads.items():
-        conn.execute(
-            """INSERT INTO threads (id, subject, first_seen, last_inbound, status)
-               VALUES (?,?,?,?,'open')
-               ON CONFLICT(id) DO UPDATE SET
-                   last_inbound = MAX(COALESCE(threads.last_inbound, 0), excluded.last_inbound),
-                   first_seen   = MIN(threads.first_seen, excluded.first_seen)""",
-            (tkey, t["subject"], t["first"], t["last_in"]),
-        )
+        if t["reopen"]:
+            conn.execute(
+                """INSERT INTO threads (id, subject, first_seen, last_inbound, status)
+                   VALUES (?,?,?,?,'open')
+                   ON CONFLICT(id) DO UPDATE SET
+                       last_inbound = MAX(COALESCE(threads.last_inbound, 0), excluded.last_inbound),
+                       first_seen   = MIN(threads.first_seen, excluded.first_seen),
+                       status       = CASE
+                           WHEN excluded.last_inbound > COALESCE(threads.last_inbound, 0)
+                           THEN 'open'
+                           ELSE threads.status
+                       END,
+                       closed_reason = CASE
+                           WHEN excluded.last_inbound > COALESCE(threads.last_inbound, 0)
+                           THEN NULL
+                           ELSE threads.closed_reason
+                       END""",
+                (tkey, t["subject"], t["first"], t["last_in"]),
+            )
+        else:
+            conn.execute(
+                """INSERT INTO threads (id, subject, first_seen, last_inbound, status)
+                   VALUES (?,?,?,?,'open')
+                   ON CONFLICT(id) DO UPDATE SET
+                       last_inbound = MAX(COALESCE(threads.last_inbound, 0), excluded.last_inbound),
+                       first_seen   = MIN(threads.first_seen, excluded.first_seen)""",
+                (tkey, t["subject"], t["first"], t["last_in"]),
+            )
 
     conn.commit()
     closed = close_resolved_threads(conn)
@@ -120,24 +144,45 @@ def awaiting_reply_threads(conn, limit: int = 20) -> list[dict]:
 
     rows = conn.execute(
         """SELECT t.id, t.subject, t.last_inbound, t.last_outbound,
-                  m.from_addr AS counterpart, m.category, m.received_at
+                  m.from_addr AS counterpart, m.category, m.received_at,
+                  COALESCE(m.injection_flag, 0) AS injection_flag
            FROM threads t
            JOIN messages m ON m.id = (
-               SELECT id FROM messages WHERE thread_id = t.id
+               SELECT id FROM messages WHERE thread_id = t.id AND direction = 'in'
                ORDER BY received_at DESC LIMIT 1)
            WHERE t.status = 'open'"""
     ).fetchall()
 
-    replied = {r[0].lower() for r in conn.execute("SELECT to_addr FROM send_ledger")}
+    replied_threads: set[str] = set()
+    replied_pairs: set[tuple[str, str]] = set()
+    for r in conn.execute("SELECT thread_id, to_addr, subject FROM send_ledger"):
+        tid_val = (r["thread_id"] or "").strip()
+        if tid_val:
+            replied_threads.add(tid_val)
+        addr_val = (r["to_addr"] or "").strip().lower()
+        subj_val = normalise_subject(r["subject"] or "")
+        if addr_val and subj_val:
+            replied_pairs.add((addr_val, subj_val))
 
     out: list[dict] = []
     for r in rows:
         d = dict(r)
+        if d.get("injection_flag"):
+            continue
         sender = (d.get("counterpart") or "").lower()
         robot = is_robot(sender)
         is_robot_addr = robot[0] if isinstance(robot, tuple) else bool(robot)
-        if is_robot_addr or sender in replied:
+        if is_robot_addr:
             continue
+        last_out = d.get("last_outbound")
+        received_at = d.get("received_at") or 0
+        # A new inbound message after our last outbound reply reopens the thread for reply.
+        if last_out is not None and received_at > last_out:
+            pass
+        else:
+            subj_norm = normalise_subject(d.get("subject") or "")
+            if d["id"] in replied_threads or (sender, subj_norm) in replied_pairs:
+                continue
         if (d.get("category") or "") not in NEEDS_REPLY:
             continue
         out.append(d)
@@ -179,23 +224,52 @@ def link_threads(conn, *, limit: int | None = None) -> int:
 
 
 def mark_outbound(conn) -> int:
-    """Set threads.last_outbound from send_ledger for threads we have replied to."""
-    latest = {}
-    for r in conn.execute("SELECT thread_id, from_addr FROM messages "
-                          "ORDER BY received_at ASC"):
-        latest[r["thread_id"]] = (r["from_addr"] or "").lower()
+    """Set threads.last_outbound from send_ledger for matching threads."""
+    threads_by_id: dict[str, tuple[str, str]] = {}
+    threads_by_sender: dict[str, list[str]] = {}
+    threads_by_pair: dict[tuple[str, str], list[str]] = {}
+    for r in conn.execute(
+        """SELECT t.id AS thread_id, t.subject AS thread_subject, m.from_addr
+           FROM threads t
+           JOIN messages m ON m.id = (
+               SELECT id FROM messages WHERE thread_id = t.id AND direction = 'in'
+               ORDER BY received_at DESC LIMIT 1)"""
+    ):
+        tid = r["thread_id"]
+        addr = (r["from_addr"] or "").strip().lower()
+        subj = normalise_subject(r["thread_subject"] or "")
+        threads_by_id[tid] = (addr, subj)
+        if addr:
+            threads_by_sender.setdefault(addr, []).append(tid)
+            if subj:
+                threads_by_pair.setdefault((addr, subj), []).append(tid)
 
-    sent: dict[str, float] = {}
-    for r in conn.execute("SELECT to_addr, MAX(sent_at) m FROM send_ledger GROUP BY lower(to_addr)"):
-        if r["to_addr"]:
-            sent[(r["to_addr"] or "").lower()] = r["m"] or 0
+    sent_by_thread: dict[str, float] = {}
+    for r in conn.execute("SELECT thread_id, to_addr, subject, sent_at FROM send_ledger"):
+        ts = float(r["sent_at"] or 0)
+        tid = (r["thread_id"] or "").strip()
+        if tid and tid in threads_by_id:
+            sent_by_thread[tid] = max(ts, sent_by_thread.get(tid, 0.0))
+            continue
+        addr = (r["to_addr"] or "").strip().lower()
+        subj = normalise_subject(r["subject"] or "")
+        matched_tids = threads_by_pair.get((addr, subj), [])
+        if not matched_tids and addr:
+            # Only fall back to sender-level match when the sender has one thread
+            # and no explicit thread_id was recorded.
+            sender_tids = threads_by_sender.get(addr, [])
+            if len(sender_tids) == 1:
+                matched_tids = sender_tids
+        for mtid in matched_tids:
+            sent_by_thread[mtid] = max(ts, sent_by_thread.get(mtid, 0.0))
 
     updated = 0
-    for tid, addr in latest.items():
-        if addr in sent:
-            cur = conn.execute("UPDATE threads SET last_outbound=? WHERE id=? "
-                               "AND (last_outbound IS NULL OR last_outbound < ?)",
-                               (sent[addr], tid, sent[addr]))
-            updated += cur.rowcount or 0
+    for tid, ts in sent_by_thread.items():
+        cur = conn.execute(
+            "UPDATE threads SET last_outbound=? WHERE id=? "
+            "AND (last_outbound IS NULL OR last_outbound < ?)",
+            (ts, tid, ts),
+        )
+        updated += cur.rowcount or 0
     conn.commit()
     return updated

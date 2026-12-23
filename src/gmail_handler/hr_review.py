@@ -188,7 +188,10 @@ def main() -> None:
 
         timing = {}
         if args.config:
-            cfg = yaml.safe_load(args.config.read_text())["followup"]
+            raw_cfg = yaml.safe_load(args.config.read_text()) or {}
+            cfg = raw_cfg.get("followup") or {}
+            if not isinstance(cfg, dict):
+                raise ValueError("Invalid followup config section")
             timing = {"followup." + k: v for k, v in cfg.items()}
         source = closing(snapshot(args.hr)) if args.hr else nullcontext(None)
         with source as hr, closing(snapshot(args.handler)) as handler:
