@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -38,34 +38,41 @@ class Config:
     def timezone(self) -> str:
         return self.get("account.timezone", "Asia/Kolkata")
 
+    def _resolve_path(self, raw_path: str | os.PathLike) -> Path:
+        p = Path(raw_path).expanduser()
+        return p.resolve() if p.is_absolute() else (self.root / p).resolve()
+
     @property
     def db_path(self) -> Path:
-        return (self.root / self.get("paths.db", "data/recruitment.db")).resolve()
+        return self._resolve_path(self.get("paths.db", "data/recruitment.db"))
 
     @property
     def log_dir(self) -> Path:
-        return (self.root / self.get("paths.logs", "logs")).resolve()
+        return self._resolve_path(self.get("paths.logs", "logs"))
 
     @property
     def ledger_path(self) -> Path:
-        return Path(self.get("paths.ledger")).expanduser()
+        return self._resolve_path(self.get("paths.ledger", "applications.csv"))
 
     @property
     def profile_json_path(self) -> Path:
-        return Path(self.get("paths.profile_json")).expanduser()
+        return self._resolve_path(self.get("paths.profile_json", "knowledge/profile.json"))
 
     @property
     def answers_json_path(self) -> Path:
-        return Path(self.get("paths.answers_json")).expanduser()
+        return self._resolve_path(self.get("paths.answers_json", "knowledge/answers.json"))
+
+    @property
+    def resume_dir_path(self) -> Path:
+        return self._resolve_path(self.get("paths.resume_dir", "knowledge/resumes"))
 
     @property
     def resume_verified_path(self) -> Path:
-        p = self.get("paths.resume_verified_text", "data/resume_ai_verified.txt")
-        return (self.root / p).resolve()
+        return self._resolve_path(self.get("paths.resume_verified_text", "data/resume_ai_verified.txt"))
 
     @property
     def stop_file(self) -> Path:
-        return self.root / self.get("safety.stop_file", "STOP")
+        return self._resolve_path(self.get("safety.stop_file", "STOP"))
 
     @property
     def allowed_auto_categories(self) -> set[str]:
@@ -89,12 +96,14 @@ def load_config(path: str | os.PathLike | None = None, *, reload: bool = False) 
     global _cached
     if _cached is not None and not reload and path is None:
         return _cached
-    cfg_path = Path(path) if path else PROJECT_ROOT / "config.yaml"
+    explicit = path or os.environ.get("MK_HANDLER_CONFIG")
+    cfg_path = Path(explicit or PROJECT_ROOT / "config.yaml").expanduser().resolve()
     raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     # Environment overrides for a couple of operational switches.
     if os.environ.get("RECRUIT_MODE"):
         raw.setdefault("mode", {})["default"] = os.environ["RECRUIT_MODE"]
-    cfg = Config(raw=raw)
+    root = cfg_path.parent if explicit else PROJECT_ROOT
+    cfg = Config(raw=raw, root=root)
     cfg.ensure_dirs()
     if path is None:
         _cached = cfg

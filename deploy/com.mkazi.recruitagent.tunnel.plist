@@ -15,18 +15,20 @@
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/mkazi/mk-gmail-handler</string>
+    <string>__MK_HANDLER_ROOT__</string>
 
     <key>RunAtLoad</key>
+    <false/>
+    <key>Disabled</key>
     <true/>
     <key>KeepAlive</key>
-    <true/>
+    <false/>
     <key>ThrottleInterval</key>
     <integer>20</integer>
 
     <key>StandardOutPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/tunnel.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/tunnel.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/tunnel.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/tunnel.log</string>
 </dict>
 </plist>

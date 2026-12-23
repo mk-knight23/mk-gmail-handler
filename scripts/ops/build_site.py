@@ -201,18 +201,32 @@ def main() -> int:
     summary = _summary(conn)
     insights = _insights(conn)
 
-    # Public report: never publish recruiter identities (names or addresses).
-    for bucket in ("replies", "interviews", "rejections"):
-        for row in insights.get(bucket, []):
-            row.pop("from", None)
-            row.pop("from_name", None)
-            row.pop("to", None)
+    # Public report: never publish recruiter identities OR raw email subjects.
+    safe_insights = {
+        "generated_at": insights.get("generated_at", ""),
+        "acknowledged": insights.get("acknowledged", 0),
+        "categories": list(insights.get("categories") or []),
+        "interviews": [
+            {"category": row.get("category", ""), "at": row.get("at", ""), "subject": "[redacted]"}
+            for row in insights.get("interviews", [])
+        ],
+        "replies": [
+            {"at": row.get("at", ""), "subject": "[redacted]"}
+            for row in insights.get("replies", [])
+        ],
+        "rejections": [
+            {"at": row.get("at", ""), "subject": "[redacted]"}
+            for row in insights.get("rejections", [])
+        ],
+    }
 
-    payload = {"summary": summary, "insights": insights}
+    payload = {"summary": summary, "insights": safe_insights}
     from gmail_handler import __version__ as _version
 
-    html = TEMPLATE.replace("__DATA__", json.dumps(payload, default=str))
-    html = html.replace("__GENERATED__", str(insights.get("generated_at", "")))
+    # Prevent </script> breakouts when embedding JSON in HTML <script>.
+    safe_json = json.dumps(payload, default=str).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    html = TEMPLATE.replace("__DATA__", safe_json)
+    html = html.replace("__GENERATED__", str(safe_insights.get("generated_at", "")))
     html = html.replace("__VERSION__", _version)
 
     out = ROOT / "site" / "index.html"
@@ -222,6 +236,7 @@ def main() -> int:
 
     # GitHub Pages serves this repo from /docs — keep a copy there.
     docs_out = ROOT / "docs" / "index.html"
+    docs_out.parent.mkdir(parents=True, exist_ok=True)
     docs_out.write_text(html, encoding="utf-8")
     (ROOT / "docs" / ".nojekyll").write_text("", encoding="utf-8")
 

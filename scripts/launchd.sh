@@ -7,15 +7,15 @@
 #   ./scripts/launchd.sh restart
 set -euo pipefail
 
-PROJ="/Users/mkazi/mk-gmail-handler"
+PROJ="${MK_HANDLER_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 AGENTS="$HOME/Library/LaunchAgents"
-JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard" "com.mkazi.recruitagent.tunnel" "com.mkazi.recruitagent.site")
+JOBS=("com.mkazi.recruitagent" "com.mkazi.recruitagent.dashboard")
 
 mkdir -p "$PROJ/logs"
 
 install_jobs() {
   for job in "${JOBS[@]}"; do
-    cp "$PROJ/deploy/$job.plist" "$AGENTS/$job.plist"
+    sed "s|__MK_HANDLER_ROOT__|$PROJ|g" "$PROJ/deploy/$job.plist" > "$AGENTS/$job.plist"
     launchctl bootout "gui/$(id -u)/$job" 2>/dev/null || true
     # macOS occasionally refuses bootstrap right after a bootout ("Input/output
     # error"); retry briefly instead of aborting the remaining jobs.
@@ -45,10 +45,9 @@ status_jobs() {
       echo "$job: not loaded"
     fi
   done
-  URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PROJ/logs/tunnel.log" 2>/dev/null | tail -1)
-  TOK=$(cat "$PROJ/data/dashboard.token" 2>/dev/null | tr -d "\n")
+  URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PROJ/logs/tunnel.log" 2>/dev/null | tail -1 || true)
   if [ -n "$URL" ]; then
-    if [ -n "$TOK" ]; then echo "public site: $URL/?t=$TOK"; else echo "public site: $URL"; fi
+    echo "tunnel: $URL (token stored in $PROJ/data/dashboard.token)"
   fi
 }
 

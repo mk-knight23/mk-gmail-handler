@@ -11,9 +11,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import followup, policy
+from . import followup
 from .config import load_config, PROJECT_ROOT
-from .db import audit, connect, init_db, kv_get, kv_set
+from .db import audit, init_db, kv_get, kv_set
 from .knowledge import KnowledgeBase
 from .matching import import_ledger
 from .notify import Notifier
@@ -147,12 +147,12 @@ def cmd_run(args) -> int:
     cfg, conn = _ctx(args)
     proc, kb, gmail, cal = build_components(cfg, conn)
     if gmail is None:
+        from .google.auth import GoogleAuth
         jprint({"ok": False,
                 "error": "Not authenticated. Run `authorize` first.",
-                "auth": __import__("recruit.google.auth", fromlist=["GoogleAuth"])
-                .GoogleAuth(PROJECT_ROOT / "google_client_secret.json",
-                            cfg.root / "data" / "google_token.enc",
-                            cfg.root / "data" / "oauth_pending.json").status()})
+                "auth": GoogleAuth(PROJECT_ROOT / "google_client_secret.json",
+                                   cfg.root / "data" / "google_token.enc",
+                                   cfg.root / "data" / "oauth_pending.json").status()})
         return 2
 
     if args.loop:

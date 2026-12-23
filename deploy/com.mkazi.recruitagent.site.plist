@@ -8,11 +8,11 @@
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>/Users/mkazi/mk-gmail-handler/scripts/ops/publish_site.sh</string>
+        <string>__MK_HANDLER_ROOT__/scripts/ops/publish_site.sh</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/mkazi/mk-gmail-handler</string>
+    <string>__MK_HANDLER_ROOT__</string>
 
     <key>EnvironmentVariables</key>
     <dict>
@@ -24,11 +24,13 @@
     <integer>21600</integer>
 
     <key>RunAtLoad</key>
+    <false/>
+    <key>Disabled</key>
     <true/>
 
     <key>StandardOutPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/site.out.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/site.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/site.err.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/site.err.log</string>
 </dict>
 </plist>

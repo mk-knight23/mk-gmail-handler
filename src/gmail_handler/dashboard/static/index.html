@@ -244,13 +244,15 @@ function renderActivity(rows){
 }
 
 async function resolve(id, resolution){
-  await api('/api/approvals/resolve',{method:'POST',headers:{'Content-Type':'application/json'},
+  await api('/api/approvals/resolve',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Requested-With':'mkgh-dashboard'},
     body:JSON.stringify({decision_id:id,resolution})});
   refresh();
 }
 
 async function control(action, value){
-  await api('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},
+  await api('/api/control',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Requested-With':'mkgh-dashboard'},
     body:JSON.stringify({action,value})});
   refresh();
 }

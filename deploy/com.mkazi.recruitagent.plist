@@ -5,13 +5,13 @@
     <key>Label</key>
     <string>com.mkazi.recruitagent</string>
 
-    <!-- Hourly recruitment cycle: scan Gmail -> classify -> match -> reply. -->
+    <!-- Hourly recruitment cycle: scan Gmail -> classify -> match -> draft (safe default). -->
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/mkazi/mk-gmail-handler/.venv/bin/python</string>
-        <string>/Users/mkazi/mk-gmail-handler/scripts/ops/hourly_scan.py</string>
+        <string>__MK_HANDLER_ROOT__/.venv/bin/python</string>
+        <string>__MK_HANDLER_ROOT__/scripts/ops/hourly_scan.py</string>
         <string>--mode</string>
-        <string>send</string>
+        <string>draft</string>
         <string>--lookback</string>
         <string>48</string>
         <string>--limit</string>
@@ -19,7 +19,7 @@
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/mkazi/mk-gmail-handler</string>
+    <string>__MK_HANDLER_ROOT__</string>
 
     <key>EnvironmentVariables</key>
     <dict>
@@ -34,6 +34,8 @@
     <key>StartInterval</key>
     <integer>3600</integer>
     <key>RunAtLoad</key>
+    <false/>
+    <key>Disabled</key>
     <true/>
     <key>ProcessType</key>
     <string>Background</string>
@@ -41,8 +43,8 @@
     <true/>
 
     <key>StandardOutPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/hourly.out.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/hourly.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/mkazi/mk-gmail-handler/logs/hourly.err.log</string>
+    <string>__MK_HANDLER_ROOT__/logs/hourly.err.log</string>
 </dict>
 </plist>

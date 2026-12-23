@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import pytest
-
-from gmail_handler import policy
-from gmail_handler.db import kv_get, kv_set
+from gmail_handler.config import PROJECT_ROOT
+from gmail_handler.db import kv_set
 from gmail_handler.pipeline import Processor
 from conftest import FakeCalendar, FakeGmail, RecordingNotifier, make_message
 
@@ -208,8 +205,10 @@ def test_14_suspicious_quarantined(conn, cfg, kb, fixtures, seeded_apps):
     assert res.sent is False
     assert res.action in ("quarantine", "escalate")
     assert len(gmail.sent) == 0
-    assert any("Quarantine" in (a for a, _, _ in gmail.modified) or True
-               for _ in [0])
+    assert notif.calls, "suspicious message must alert the operator"
+    row = conn.execute("SELECT action, status FROM decisions WHERE message_id=?",
+                       (msgs[0].id,)).fetchone()
+    assert row is not None and row["action"] in ("quarantine", "escalate")
 
 
 # ------------------------------------------------------------ 15. duplicates
@@ -302,15 +301,33 @@ def test_draft_mode_creates_draft_not_send(conn, cfg, kb, fixtures, seeded_apps)
 
 
 def test_stop_file_halts(conn, cfg, kb, fixtures, seeded_apps):
+    assert cfg.stop_file.parent != PROJECT_ROOT
+    # 1. STOP initially present -> hold with zero sends.
     cfg.stop_file.write_text("stop")
-    try:
-        proc, gmail, cal, notif, msgs = build(
-            conn, cfg, kb, fixtures, ["01_recruiter_interest"])
-        res = proc.process_message(msgs[0])
-        assert res.action == "hold"
-        assert len(gmail.sent) == 0
-    finally:
-        cfg.stop_file.unlink(missing_ok=True)
+    proc, gmail, cal, notif, msgs = build(
+        conn, cfg, kb, fixtures, ["01_recruiter_interest"])
+    res = proc.process_message(msgs[0])
+    assert res.action == "hold"
+    assert len(gmail.sent) == 0
+
+    # 2. Re-created mid-operation after prior check -> fresh processor restart stays halted.
+    proc2 = Processor(conn, cfg, kb, gmail=FakeGmail({msgs[0].id: msgs[0]}),
+                      calendar=FakeCalendar(), notifier=RecordingNotifier())
+    out = proc2.run_once(lookback_days=1)
+    assert out["ok"] is False
+    assert "STOP" in out["error"]
+    assert len(gmail.sent) == 0
+
+    # 3. Missing STOP permits normal processing on an unseen message.
+    cfg.stop_file.unlink(missing_ok=True)
+    m2 = make_message(fixtures["01_recruiter_interest"], mid="01_after_stop_removed")
+    m2.thread_id = "thread-after-stop"
+    gmail2 = FakeGmail({m2.id: m2})
+    proc3 = Processor(conn, cfg, kb, gmail=gmail2, calendar=FakeCalendar(),
+                      notifier=RecordingNotifier())
+    res3 = proc3.process_message(m2)
+    assert res3.sent is True
+    assert len(gmail2.sent) == 1
 
 
 def test_paused_halts(conn, cfg, kb, fixtures, seeded_apps):

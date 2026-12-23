@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -223,7 +222,7 @@ class BrowserMailer:
                   if(b.length) b[b.length-1].click();
                 }""")
                 sent_ok = True
-            except Exception as exc:
+            except Exception:
                 return SendResult(False, mode, from_email, subject,
                                   f"send failed: {'; '.join(errors)[:160]}")
         page.wait_for_timeout(3500)

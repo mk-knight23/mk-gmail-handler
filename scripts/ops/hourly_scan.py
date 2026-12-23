@@ -126,9 +126,12 @@ def main() -> int:
     # Keep applications in sync with MK AutoApply (read-only, idempotent, ~0.3 s).
     try:
         from gmail_handler.matching import import_ledger
-        ledger_sync = import_ledger(conn, cfg.get("paths.ledger"))
+        ledger_sync = import_ledger(conn, cfg.ledger_path)
+        if not ledger_sync.get("ok"):
+            audit(conn, "hourly", "ledger_sync_skipped", str(cfg.ledger_path), ledger_sync)
     except Exception as exc:                              # noqa: BLE001
-        ledger_sync = {"ok": False, "error": str(exc)[:150]}
+        audit(conn, "hourly", "ledger_sync_error", str(cfg.ledger_path),
+              {"error": str(exc)[:150]})
 
     # Mode precedence: explicit CLI flag > operator override (set from the
     # dashboard or `mkgh mode`) > config default. The legacy `reply_mode` key
@@ -293,6 +296,7 @@ def main() -> int:
                      "company": m.company, "role": m.title,
                      "matched": bool(m.matched),
                      "match_confidence": round(float(m.confidence or 0), 2),
+                     "ambiguous": bool(getattr(m, "ambiguous", False)),
                      "facts": facts if facts.get("rate") or facts.get("location") else None,
                      "injection": bool(c.injection),
                      "suspicious": list(c.suspicious_signals or []),
@@ -312,15 +316,28 @@ def main() -> int:
         from gmail_handler.google.browser_mail import BrowserMailer
         with BrowserMailer(verbose=False) as mailer:
             for item in plan:
+                if cfg.stop_file.exists() or kv_get(conn, "paused", "0") == "1":
+                    stats["halted"] = "STOP or paused mid-run"
+                    break
+                blocked_row = conn.execute(
+                    "SELECT reason FROM blocks WHERE kind='sender' AND value=?",
+                    (item["email"].lower(),),
+                ).fetchone()
                 # Every outbound message passes the single permission engine.
                 pdec = policy_decide(PolicyContext(
                     category=item["category"],
                     confidence=float(item["confidence"]),
                     mode=mode,
+                    paused=(kv_get(conn, "paused", "0") == "1"),
+                    stop_file=cfg.stop_file.exists(),
                     matched=bool(item.get("matched")),
                     match_confidence=float(item.get("match_confidence") or 0.0),
+                    match_ambiguous=bool(item.get("ambiguous")),
                     injection=bool(item.get("injection")),
                     suspicious_signals=list(item.get("suspicious") or []),
+                    calendar_known=False,
+                    sender_blocked=bool(blocked_row),
+                    sender_block_reason=blocked_row["reason"] if blocked_row else "",
                 ), cfg)
                 item["policy"] = pdec.action
                 if pdec.action not in ("send", "draft"):
