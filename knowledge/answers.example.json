@@ -1,0 +1,5 @@
+{
+  "notice_period": "Immediate / Negotiable",
+  "work_mode": "Remote",
+  "notes": "Copy to private config or ~/.mk-autoapply-live/answers.json; never commit real answers."
+}

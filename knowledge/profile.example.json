@@ -1,0 +1,7 @@
+{
+  "name": "Example Candidate",
+  "email": "candidate@example.com",
+  "location": "Remote",
+  "target_roles": ["AI Engineer", "Applied AI Engineer"],
+  "notes": "Copy to private config or ~/.mk-autoapply-live/profile.json; never commit real PII."
+}

@@ -29,3 +29,10 @@ __pycache__/
 .vscode/
 *.swp
 STOP
+PAUSE
+
+# --- private candidate inputs ------------------------------------------
+handler_private.yaml
+knowledge/profile.json
+knowledge/answers.json
+knowledge/resumes/
