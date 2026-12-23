@@ -95,6 +95,10 @@ def is_robot(email: str) -> tuple[bool, str]:
                 "no.reply"):
         if bad in local:
             return True, f"automated local-part '{local}'"
+    if (dom in {"messages.naukri.com", "hey.simplify.jobs", "substack.com"}
+            or (dom == "naukri.com" and local.endswith("="))
+            or (local, dom) in {("reviews", "ambitionbox.com"), ("jushey", "tryinstahyre.com")}):
+        return True, "newsletter or job-board relay"
     if dom in ATS_DOMAINS:
         return True, f"ATS/automation domain '{dom}'"
     # Subdomains too: xelix.teamtailor-mail.com, us.greenhouse-mail.io, etc.

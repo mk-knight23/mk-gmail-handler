@@ -89,7 +89,7 @@ def load_config(path: str | os.PathLike | None = None, *, reload: bool = False) 
     global _cached
     if _cached is not None and not reload and path is None:
         return _cached
-    cfg_path = Path(path) if path else PROJECT_ROOT / "config.yaml"
+    cfg_path = Path(path or os.environ.get("MK_HANDLER_CONFIG") or PROJECT_ROOT / "config.yaml").expanduser()
     raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     # Environment overrides for a couple of operational switches.
     if os.environ.get("RECRUIT_MODE"):
