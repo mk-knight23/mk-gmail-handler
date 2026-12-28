@@ -118,7 +118,9 @@ CREATE TABLE IF NOT EXISTS decisions (
     body            TEXT,
     status          TEXT,
     created_at      REAL NOT NULL,
-    updated_at      REAL
+    updated_at      REAL,
+    attempts        INTEGER DEFAULT 0,
+    last_attempt_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_dec_status ON decisions(status);
 
@@ -132,6 +134,25 @@ CREATE TABLE IF NOT EXISTS send_ledger (
     subject         TEXT,
     body_hash       TEXT
 );
+
+-- Durable outbound intents: written BEFORE gmail.send() so a crash after the
+-- provider accepted the request leaves SEND_UNKNOWN (never auto-retried).
+CREATE TABLE IF NOT EXISTS send_intents (
+    operation_id    TEXT PRIMARY KEY,
+    decision_id     INTEGER,
+    account         TEXT,
+    thread_id       TEXT,
+    to_addr         TEXT,
+    subject         TEXT,
+    body_hash       TEXT,
+    state           TEXT NOT NULL,
+    gmail_message_id TEXT,
+    error           TEXT,
+    created_at      REAL NOT NULL,
+    updated_at      REAL
+);
+CREATE INDEX IF NOT EXISTS idx_intent_state ON send_intents(state);
+CREATE INDEX IF NOT EXISTS idx_intent_decision ON send_intents(decision_id);
 
 CREATE TABLE IF NOT EXISTS approvals (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -230,9 +251,19 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         conn.execute("COMMIT")
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str,
+                   decl: str) -> None:
+    """Idempotent ALTER TABLE ADD COLUMN for databases created before a column."""
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
 def init_db(db_path: str | Path) -> sqlite3.Connection:
     conn = connect(db_path)
     conn.executescript(DDL)
+    _ensure_column(conn, "decisions", "attempts", "INTEGER DEFAULT 0")
+    _ensure_column(conn, "decisions", "last_attempt_at", "REAL")
     cur = conn.execute("SELECT value FROM kv WHERE key='schema_version'")
     row = cur.fetchone()
     if row is None:

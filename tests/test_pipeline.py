@@ -233,10 +233,15 @@ def test_16_gmail_api_failure_is_recorded_not_fatal(conn, cfg, kb, fixtures,
     gmail.fail_send = True
     res = proc.process_message(msgs[0])
     assert res.sent is False
-    assert res.status == "send_failed"
-    assert any("error" in r.lower() for r in res.reasons)
+    # A provider error may happen after Gmail accepted the request, so the
+    # outcome is recorded as unknown and reconciled — never auto-retried and
+    # never claimed as sent.
+    assert res.status == "send_unknown"
+    assert any("unknown" in r.lower() for r in res.reasons)
     # Nothing was logged as sent.
     assert conn.execute("SELECT COUNT(*) c FROM send_ledger").fetchone()["c"] == 0
+    intent = conn.execute("SELECT * FROM send_intents").fetchone()
+    assert intent is not None and intent["state"] == "SEND_UNKNOWN"
 
 
 def test_16b_fetch_failure_does_not_kill_the_run(conn, cfg, kb, fixtures, seeded_apps):

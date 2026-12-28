@@ -30,8 +30,22 @@ def thread_id(subject: str, email: str) -> str:
     return hashlib.sha256(thread_key(subject, email).encode()).hexdigest()[:16]
 
 
+def _record_contact(conn, from_addr: str, from_name: str, company: str | None) -> int | None:
+    """Upsert company + recruiter for a matched message; returns company_id."""
+    from .matching import domain_of, get_company_id, upsert_recruiter
+
+    company_id = None
+    if company:
+        company_id = get_company_id(conn, company, domain_of(from_addr))
+    if from_addr:
+        upsert_recruiter(conn, from_addr.lower(), from_name or "", company_id)
+    return company_id
+
+
 def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
     """Insert inbox rows into messages/threads. Returns counts."""
+    from .matching import match_message
+
     now = now or time.time()
     new_messages = 0
     touched_threads: dict[str, dict] = {}
@@ -61,12 +75,23 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
         if cur.rowcount:
             new_messages += 1
 
+        company_id = None
+        try:
+            m = match_message(conn, subject=subject, body=r.get("snippet", "") or "",
+                              from_addr=email, from_name=r.get("name", "") or "")
+            if m.matched:
+                company_id = _record_contact(conn, email, r.get("name", "") or "", m.company)
+        except Exception:                                  # noqa: BLE001
+            company_id = None
+
         tkey = thread_id(subject, email)
         t = touched_threads.setdefault(tkey, {
             "subject": normalise_subject(subject) or subject,
             "first": received_at, "last_in": received_at,
-            "reopen": False,
+            "reopen": False, "company_id": None,
         })
+        if company_id is not None and t.get("company_id") is None:
+            t["company_id"] = company_id
         t["first"] = min(t["first"], received_at)
         t["last_in"] = max(t["last_in"], received_at)
         if c.category not in CLOSING_CATEGORIES:
@@ -75,11 +100,12 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
     for tkey, t in touched_threads.items():
         if t["reopen"]:
             conn.execute(
-                """INSERT INTO threads (id, subject, first_seen, last_inbound, status)
-                   VALUES (?,?,?,?,'open')
+                """INSERT INTO threads (id, subject, first_seen, last_inbound, status, company_id)
+                   VALUES (?,?,?,?,'open',?)
                    ON CONFLICT(id) DO UPDATE SET
                        last_inbound = MAX(COALESCE(threads.last_inbound, 0), excluded.last_inbound),
                        first_seen   = MIN(threads.first_seen, excluded.first_seen),
+                       company_id   = COALESCE(threads.company_id, excluded.company_id),
                        status       = CASE
                            WHEN excluded.last_inbound > COALESCE(threads.last_inbound, 0)
                            THEN 'open'
@@ -90,16 +116,17 @@ def record_sweep(conn, rows: list[dict], *, now: float | None = None) -> dict:
                            THEN NULL
                            ELSE threads.closed_reason
                        END""",
-                (tkey, t["subject"], t["first"], t["last_in"]),
+                (tkey, t["subject"], t["first"], t["last_in"], t.get("company_id")),
             )
         else:
             conn.execute(
-                """INSERT INTO threads (id, subject, first_seen, last_inbound, status)
-                   VALUES (?,?,?,?,'open')
+                """INSERT INTO threads (id, subject, first_seen, last_inbound, status, company_id)
+                   VALUES (?,?,?,?,'open',?)
                    ON CONFLICT(id) DO UPDATE SET
                        last_inbound = MAX(COALESCE(threads.last_inbound, 0), excluded.last_inbound),
-                       first_seen   = MIN(threads.first_seen, excluded.first_seen)""",
-                (tkey, t["subject"], t["first"], t["last_in"]),
+                       first_seen   = MIN(threads.first_seen, excluded.first_seen),
+                       company_id   = COALESCE(threads.company_id, excluded.company_id)""",
+                (tkey, t["subject"], t["first"], t["last_in"], t.get("company_id")),
             )
 
     conn.commit()
@@ -213,11 +240,17 @@ def link_threads(conn, *, limit: int | None = None) -> int:
                           from_addr=msg["from_addr"] or "", from_name=msg["from_name"] or "")
         if m.matched:
             import json as _json
+            company_id = None
+            try:
+                company_id = _record_contact(conn, msg["from_addr"] or "",
+                                             msg["from_name"] or "", m.company)
+            except Exception:                              # noqa: BLE001
+                company_id = None
             conn.execute(
-                "UPDATE threads SET application_id=?, match_confidence=?, match_signals=? "
-                "WHERE id=?",
+                "UPDATE threads SET application_id=?, match_confidence=?, match_signals=?, "
+                "company_id=COALESCE(company_id, ?) WHERE id=?",
                 (m.application_id, float(m.confidence or 0),
-                 _json.dumps(m.signals or []), t["id"]))
+                 _json.dumps(m.signals or []), company_id, t["id"]))
             linked += 1
     conn.commit()
     return linked

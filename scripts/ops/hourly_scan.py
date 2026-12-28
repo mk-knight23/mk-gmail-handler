@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import random
 import re
 import subprocess
 import sys
@@ -36,6 +37,30 @@ SNAPSHOT = ROOT / "data" / "hourly_snapshot.json"
 STATE = ROOT / "data" / "hourly_state.json"
 LOOKBACK_HOURS_DEFAULT = 48
 MAX_REPLIES_PER_RUN = 12          # deliverability guard, per research
+MAX_FAILED_ATTEMPTS = 3           # failed sends before we stop retrying
+FAILED_RETRY_WINDOW_HOURS = 24    # attempts older than this don't count
+FAILED_RETRY_BACKOFF_HOURS = 6    # minimum gap between retries of one decision
+
+
+def _resume_attachment(cfg) -> str:
+    """Resolve the candidate's AI resume PDF for a request_resume reply."""
+    try:
+        prof = json.loads(cfg.profile_json_path.read_text(encoding="utf-8"))
+        rel = (prof.get("resumeVariants") or {}).get("ai")
+        if rel:
+            cand = (cfg.profile_json_path.parent / rel).resolve()
+            if cand.exists():
+                return str(cand)
+        rp = (cfg.profile_json_path.parent / prof.get("resumePath", "resume.pdf")).resolve()
+        if rp.exists():
+            return str(rp)
+    except Exception:
+        pass
+    for pat in ("knowledge/resumes/ai/*Classic*.pdf", "knowledge/resumes/ai/*.pdf"):
+        hits = sorted(ROOT.glob(pat))
+        if hits:
+            return str(hits[0])
+    return ""
 
 
 def msg_key(email: str, subject: str, date: str) -> str:
@@ -59,7 +84,10 @@ def scrape(lookback_hours: int, full: bool = False) -> dict:
         "--url", url, "--max", maxn, "--pages", pages, "--fresh",
         "--out", str(SNAPSHOT),
     ]
-    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=600)
+    try:
+        proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=500)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "browser_inbox timeout"}
     if proc.returncode != 0:
         return {"ok": False, "error": f"browser_inbox exit {proc.returncode}: "
                                       f"{(proc.stderr or proc.stdout or '')[-300:]}"}
@@ -96,6 +124,118 @@ def already_replied(conn, email: str, subject: str, cooldown_hours: int = 24) ->
         if now - (r["sent_at"] or 0) < cooldown_hours * 3600:
             return f"replied to {email} within the last {cooldown_hours}h"
     return ""
+
+
+def begin_send_attempt(conn, item: dict, action: str, account: str,
+                       *, now: float | None = None) -> int | None:
+    """Persist the decision as status='sending' and a durable send intent.
+
+    Written BEFORE the provider call so a crash mid-send leaves a 'sending'
+    decision row that the planning loop will never treat as retryable.
+    """
+    now = time.time() if now is None else now
+    conn.execute(
+        """INSERT INTO decisions
+           (idempotency_key, message_id, thread_id, category, action,
+            confidence, reasons, subject, body, status, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(idempotency_key) DO UPDATE SET
+               action=excluded.action, subject=excluded.subject, body=excluded.body,
+               status='sending', updated_at=excluded.updated_at
+           WHERE decisions.status IN ('failed', 'sending')""",
+        (item["idem"], item["key"], item["key"], item["category"], action,
+         float(item.get("confidence") or 0),
+         json.dumps([item.get("reason", "")]),
+         item.get("reply_subject", ""), item.get("body", ""),
+         "sending", now, now),
+    )
+    row = conn.execute(
+        "SELECT id FROM decisions WHERE idempotency_key=?", (item["idem"],)
+    ).fetchone()
+    decision_id = row["id"] if row else None
+    if decision_id is not None:
+        try:
+            from gmail_handler.reconcile import begin_intent, body_hash, operation_id
+            op_id = operation_id(account, decision_id, item["key"])
+            begin_intent(
+                conn, operation_id=op_id, decision_id=decision_id,
+                account=account, thread_id=item["key"], to_addr=item.get("email", ""),
+                subject=item.get("reply_subject", ""),
+                body_hash=body_hash(item.get("body", "")), now=now,
+                state="SEND_STARTED",
+            )
+        except Exception:                                  # noqa: BLE001
+            pass
+    conn.commit()
+    return decision_id
+
+
+def finish_send_attempt(conn, item: dict, outcome: str, detail: str,
+                        account: str, decision_id: int | None,
+                        *, now: float | None = None) -> None:
+    """Settle the durable intent after the provider call (never raises)."""
+    if decision_id is None:
+        return
+    now = time.time() if now is None else now
+    try:
+        from gmail_handler.reconcile import (
+            complete_intent, mark_intent_failed, operation_id,
+        )
+        op_id = operation_id(account, decision_id, item["key"])
+        if outcome == "sent":
+            complete_intent(conn, op_id, "", now=now)
+        elif outcome == "draft":
+            conn.execute(
+                "UPDATE send_intents SET state='CANCELLED', error=?, updated_at=?"
+                " WHERE operation_id=?",
+                ("draft saved (not sent)", now, op_id))
+        else:
+            mark_intent_failed(conn, op_id, detail or "send failed", now=now)
+    except Exception:                                      # noqa: BLE001
+        pass
+
+
+def failed_retry_skip_reason(conn, idem: str, *, now: float | None = None,
+                             max_attempts: int = MAX_FAILED_ATTEMPTS,
+                             window_hours: float = FAILED_RETRY_WINDOW_HOURS,
+                             backoff_hours: float = FAILED_RETRY_BACKOFF_HOURS
+                             ) -> str:
+    """Return a reason if a previously failed decision must not be retried now.
+
+    Returns '' when the decision is missing, not failed, or eligible for a
+    retry. Guards:
+      * already failed >= max_attempts within window_hours -> give up
+      * previous attempt within backoff_hours -> wait
+    """
+    try:
+        row = conn.execute(
+            "SELECT status, attempts, last_attempt_at, updated_at FROM decisions"
+            " WHERE idempotency_key=?", (idem,)).fetchone()
+    except Exception:                                      # noqa: BLE001
+        return ""
+    if not row or row["status"] != "failed":
+        return ""
+    now = time.time() if now is None else now
+    attempts = int(row["attempts"] or 0)
+    last = row["last_attempt_at"]
+    if last is None:
+        last = row["updated_at"]
+    last = float(last or 0)
+
+    if attempts >= max_attempts and last and (now - last) < window_hours * 3600:
+        return (f"failed {attempts} times within {int(window_hours)}h — "
+                "retry budget exhausted")
+    if last and (now - last) < backoff_hours * 3600:
+        return (f"retry backoff: last attempt "
+                f"{int(max(0, now - last) // 60)}m ago")
+    return ""
+
+
+def apply_mode_cap(mode: str, mode_override: str | None) -> str:
+    """Operator `mode_override == 'draft'` is a hard cap: never escalate to send."""
+    if mode_override == "draft" and mode == "send":
+        return "draft"
+    return mode
 
 
 def main() -> int:
@@ -141,9 +281,12 @@ def main() -> int:
         conn.commit()
         audit(conn, "hourly", "cleanup", "kv.reply_mode", {"reason": "removed stale override"})
 
-    mode = args.mode or kv_get(conn, "mode_override") or str(cfg.get("mode.default", "draft"))
-    if mode not in ("dry_run", "draft", "send"):
-        mode = "draft"
+    mode_override = kv_get(conn, "mode_override")
+    requested_mode = args.mode or mode_override or str(cfg.get("mode.default", "draft"))
+    if requested_mode not in ("dry_run", "draft", "send"):
+        requested_mode = "draft"
+    mode = apply_mode_cap(requested_mode, mode_override)
+    mode_capped = mode != requested_mode
 
     if args.snapshot:
         snap = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
@@ -172,6 +315,9 @@ def main() -> int:
              "interviews": 0, "rejections": 0, "replies": [],
              "threads": ingested.get("threads", 0),
              "messages_new": ingested.get("messages_new", 0)}
+    if mode_capped:
+        stats["mode_capped"] = {"requested": requested_mode, "effective": mode,
+                                "mode_override": mode_override}
 
     plan = []
     seen_people: set[str] = set()
@@ -189,7 +335,12 @@ def main() -> int:
             if existing["status"] != "failed":
                 continue
             # A failed attempt may be retried; anything else is final.
-            conn.execute("DELETE FROM decisions WHERE idempotency_key=?", (idem,))
+            # Backoff: keep counting attempts on the existing row and skip
+            # retries while it is cooling down or out of budget.
+            skip_reason = failed_retry_skip_reason(conn, idem)
+            if skip_reason:
+                stats["skipped_backoff"] = stats.get("skipped_backoff", 0) + 1
+                continue
         stats["new"] += 1
 
         c = classify(subject=subject, body=r.get("snippet", "") or "",
@@ -315,9 +466,17 @@ def main() -> int:
     if plan:
         from gmail_handler.google.browser_mail import BrowserMailer
         with BrowserMailer(verbose=False) as mailer:
+            hour_cap = int(cfg.get("safety.max_sends_per_hour", 12))
+            day_cap = int(cfg.get("safety.max_sends_per_day", 40))
             for item in plan:
                 if cfg.stop_file.exists() or kv_get(conn, "paused", "0") == "1":
                     stats["halted"] = "STOP or paused mid-run"
+                    break
+                _now = time.time()
+                _h = conn.execute("SELECT count(*) FROM send_ledger WHERE sent_at > ?", (_now - 3600,)).fetchone()[0]
+                _d = conn.execute("SELECT count(*) FROM send_ledger WHERE sent_at > ?", (_now - 86400,)).fetchone()[0]
+                if _h >= hour_cap or _d >= day_cap:
+                    stats["skipped_cap"] = stats.get("skipped_cap", 0) + 1
                     break
                 blocked_row = conn.execute(
                     "SELECT reason FROM blocks WHERE kind='sender' AND value=?",
@@ -338,6 +497,14 @@ def main() -> int:
                     calendar_known=False,
                     sender_blocked=bool(blocked_row),
                     sender_block_reason=blocked_row["reason"] if blocked_row else "",
+                    thread_closed=bool(conn.execute(
+                        "SELECT 1 FROM threads WHERE lower(subject)=lower(?) AND status='closed'",
+                        (item["subject"],)).fetchone()),
+                    is_auto_reply=bool(
+                        re.search(r"auto(matic)?[- ]?(reply|response)|out of office", item["subject"], re.I)
+                        or re.search(r"no-?reply|do-?not-?reply", item["email"], re.I)),
+                    is_self=item["email"].lower() == str(cfg.get("account.email", "")).lower(),
+                    unknown_info=False,
                 ), cfg)
                 item["policy"] = pdec.action
                 if pdec.action not in ("send", "draft"):
@@ -355,12 +522,25 @@ def main() -> int:
                     conn.commit()
                     continue
                 action = pdec.action
+                att = _resume_attachment(cfg) if item["category"] == "request_resume" else ""
+                if item["category"] == "request_resume" and not att:
+                    stats["skipped_other"] = stats.get("skipped_other", 0) + 1
+                    continue
+                account = str(cfg.get("account.email", ""))
+                decision_id = None
+                try:
+                    decision_id = begin_send_attempt(conn, item, action, account)
+                except Exception:                          # noqa: BLE001
+                    decision_id = None
                 res = mailer.reply(
                     from_email=item["email"],
                     subject_hint=item["subject"],
                     body=item["body"],
                     mode=action,
+                    attachment=att or None,
                 )
+                if res.ok and res.mode in ("sent", "draft"):
+                    time.sleep(random.uniform(4.0, 10.0))
                 outcome = res.mode if res.ok else "failed"
                 item["result"] = outcome
                 item["detail"] = res.detail
@@ -374,11 +554,24 @@ def main() -> int:
 
                 status = "sent" if outcome == "sent" else (
                     "drafted" if outcome == "draft" else "failed")
+                try:
+                    finish_send_attempt(conn, item, outcome, str(res.detail or ""),
+                                        account, decision_id)
+                except Exception:                      # noqa: BLE001
+                    pass
                 conn.execute(
-                    """INSERT OR IGNORE INTO decisions
+                    """INSERT INTO decisions
                        (idempotency_key, message_id, thread_id, category, action,
                         confidence, reasons, subject, body, status, created_at, updated_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT(idempotency_key) DO UPDATE SET
+                           action=excluded.action, reasons=excluded.reasons,
+                           subject=excluded.subject, body=excluded.body,
+                           status=excluded.status, updated_at=excluded.updated_at,
+                           last_attempt_at=excluded.updated_at,
+                           attempts=CASE WHEN excluded.status='failed'
+                                         THEN COALESCE(attempts,0)+1
+                                         ELSE attempts END""",
                     (item["idem"], item["key"], item["key"], item["category"],
                      action, item["confidence"],
                      json.dumps([item["reason"], res.detail]),
@@ -391,6 +584,11 @@ def main() -> int:
                                  "kind": item["kind"],
                                  "detail": res.detail})))
                 if outcome == "sent":
+                    gmail_id = ""
+                    try:
+                        gmail_id = str(getattr(res, "gmail_message_id", None) or "")
+                    except Exception:                  # noqa: BLE001
+                        gmail_id = ""
                     conn.execute(
                         """INSERT INTO send_ledger
                            (decision_id, sent_at, to_addr, thread_id, gmail_message_id,
@@ -398,7 +596,7 @@ def main() -> int:
                            VALUES ((SELECT id FROM decisions WHERE idempotency_key=?),
                                    ?,?,?,?,?,?)""",
                         (item["idem"], time.time(), item["email"], item["key"],
-                         "", item["reply_subject"],
+                         gmail_id, item["reply_subject"],
                          hashlib.sha256(item["body"].encode()).hexdigest()))
     stats["replies"] = results
 

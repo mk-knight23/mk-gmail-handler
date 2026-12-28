@@ -11,7 +11,7 @@
         <string>__MK_HANDLER_ROOT__/.venv/bin/python</string>
         <string>__MK_HANDLER_ROOT__/scripts/ops/hourly_scan.py</string>
         <string>--mode</string>
-        <string>draft</string>
+        <string>send</string>
         <string>--lookback</string>
         <string>48</string>
         <string>--limit</string>
@@ -36,7 +36,7 @@
     <key>RunAtLoad</key>
     <false/>
     <key>Disabled</key>
-    <true/>
+    <false/>
     <key>ProcessType</key>
     <string>Background</string>
     <key>LowPriorityIO</key>

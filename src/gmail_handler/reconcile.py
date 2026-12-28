@@ -1,0 +1,465 @@
+"""Durable outbound intent tracking and read-only sent reconciliation.
+
+The Handler owns the only authorized mailbox path. This module adds the
+safety layer between an approved decision and Gmail delivery:
+
+* every send records a durable intent row *before* the provider call;
+* a crash or timeout after the call leaves the intent in ``SEND_UNKNOWN``
+  (never auto-retried) until evidence is reconciled;
+* ``reconcile`` builds a read-only report from the local send ledger,
+  recorded intents and an explicitly supplied Sent-folder snapshot.
+
+States: PREPARED, APPROVED, SEND_STARTED, SENT_CONFIRMED, SEND_UNKNOWN,
+FAILED, RECONCILIATION_REQUIRED, CANCELLED.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from typing import Any
+
+STATES = (
+    "PREPARED",
+    "APPROVED",
+    "SEND_STARTED",
+    "SENT_CONFIRMED",
+    "SEND_UNKNOWN",
+    "FAILED",
+    "RECONCILIATION_REQUIRED",
+    "CANCELLED",
+)
+
+# Any recorded intent in one of these states means an earlier attempt may have
+# reached Gmail. Never send again automatically — route to review instead.
+BLOCKING_STATES = (
+    "PREPARED",
+    "APPROVED",
+    "SEND_STARTED",
+    "SENT_CONFIRMED",
+    "SEND_UNKNOWN",
+    "RECONCILIATION_REQUIRED",
+)
+
+# Only an explicit operator-side failure/cancel clears the operation id for a
+# fresh attempt.
+RETRYABLE_STATES = ("FAILED", "CANCELLED")
+
+
+# ------------------------------------------------------------------ identity
+def operation_id(account: str, decision_id: int, thread_id: str) -> str:
+    """Stable id for one outbound operation, isolated by account and thread."""
+    raw = "|".join(
+        [
+            str(account or "").strip().lower(),
+            str(int(decision_id)),
+            str(thread_id or "").strip(),
+        ]
+    )
+    return "op-" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def body_hash(body: str) -> str:
+    return hashlib.sha256((body or "").encode("utf-8")).hexdigest()
+
+
+# ------------------------------------------------------------- intent store
+def get_intent(conn, op_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT * FROM send_intents WHERE operation_id = ?", (op_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def blocking_intent(conn, op_id: str) -> dict[str, Any] | None:
+    intent = get_intent(conn, op_id)
+    if intent and intent.get("state") in BLOCKING_STATES:
+        return intent
+    return None
+
+
+def begin_intent(
+    conn,
+    *,
+    operation_id: str,
+    decision_id: int,
+    account: str,
+    thread_id: str,
+    to_addr: str,
+    subject: str,
+    body_hash: str,
+    now: float | None = None,
+    state: str = "SEND_STARTED",
+) -> dict[str, Any]:
+    """Persist the outbound intent, or return the existing one untouched.
+
+    An existing blocking intent is never overwritten: the caller sees its
+    state and must route the operation to review instead of resending.
+    Only FAILED/CANCELLED intents can be re-armed for a fresh attempt.
+    """
+    now = time.time() if now is None else now
+    existing = get_intent(conn, operation_id)
+    if existing is None:
+        conn.execute(
+            """INSERT INTO send_intents
+               (operation_id, decision_id, account, thread_id, to_addr, subject,
+                body_hash, state, gmail_message_id, error, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                operation_id,
+                decision_id,
+                account,
+                thread_id,
+                to_addr,
+                subject,
+                body_hash,
+                state,
+                "",
+                "",
+                now,
+                now,
+            ),
+        )
+        return get_intent(conn, operation_id)
+    if existing.get("state") in RETRYABLE_STATES:
+        conn.execute(
+            "UPDATE send_intents SET state=?, error=?, updated_at=? WHERE operation_id=?",
+            (state, "", now, operation_id),
+        )
+        return get_intent(conn, operation_id)
+    return existing
+
+
+def complete_intent(conn, op_id: str, gmail_message_id: str, *, now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    conn.execute(
+        "UPDATE send_intents SET state='SENT_CONFIRMED', gmail_message_id=?,"
+        " error='', updated_at=? WHERE operation_id=?",
+        (str(gmail_message_id or ""), now, op_id),
+    )
+
+
+def mark_intent_unknown(conn, op_id: str, error: str, *, now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    conn.execute(
+        "UPDATE send_intents SET state='SEND_UNKNOWN', error=?, updated_at=?"
+        " WHERE operation_id=?",
+        (str(error or "")[:500], now, op_id),
+    )
+
+
+def mark_intent_failed(conn, op_id: str, error: str, *, now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    conn.execute(
+        "UPDATE send_intents SET state='FAILED', error=?, updated_at=?"
+        " WHERE operation_id=?",
+        (str(error or "")[:500], now, op_id),
+    )
+
+
+def mark_reconciliation_required(
+    conn, op_id: str, error: str | None = None, *, now: float | None = None
+) -> None:
+    now = time.time() if now is None else now
+    conn.execute(
+        "UPDATE send_intents SET state='RECONCILIATION_REQUIRED',"
+        " error=COALESCE(NULLIF(?, ''), error), updated_at=?"
+        " WHERE operation_id=? AND state IN ('SEND_STARTED','SEND_UNKNOWN')",
+        (str(error or "")[:500], now, op_id),
+    )
+
+
+def guarded_send(
+    conn,
+    gmail,
+    *,
+    account: str,
+    decision_id: int,
+    thread_id: str,
+    to_addr: str,
+    subject: str,
+    body: str,
+    in_reply_to: str | None = None,
+    references: str | None = None,
+    attachments: list[str] | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Send once through a durable intent; never blind-retry an ambiguous send.
+
+    Returns a dict with ``status`` one of ``sent``, ``send_unknown``,
+    ``reconciliation_required`` or ``no_channel``.
+    """
+    now = time.time() if now is None else now
+    op_id = operation_id(account, decision_id, thread_id)
+    existing = get_intent(conn, op_id)
+    if existing and existing.get("state") in BLOCKING_STATES:
+        state = str(existing.get("state") or "")
+        if state in ("SEND_STARTED", "SEND_UNKNOWN"):
+            mark_reconciliation_required(conn, op_id, None, now=now)
+        return {
+            "status": "reconciliation_required",
+            "operation_id": op_id,
+            "state": state,
+            "gmail_id": str(existing.get("gmail_message_id") or ""),
+            "error": "outbound intent already recorded; review instead of resending",
+        }
+    intent = begin_intent(
+        conn,
+        operation_id=op_id,
+        decision_id=decision_id,
+        account=account,
+        thread_id=thread_id,
+        to_addr=to_addr,
+        subject=subject,
+        body_hash=body_hash(body),
+        now=now,
+    )
+    if str(intent.get("state") or "") != "SEND_STARTED":
+        return {
+            "status": "reconciliation_required",
+            "operation_id": op_id,
+            "state": str(intent.get("state") or ""),
+            "gmail_id": str(intent.get("gmail_message_id") or ""),
+            "error": "outbound intent already recorded; review instead of resending",
+        }
+    if gmail is None:
+        mark_intent_failed(conn, op_id, "no Gmail channel available", now=now)
+        return {
+            "status": "no_channel",
+            "operation_id": op_id,
+            "state": "FAILED",
+            "gmail_id": "",
+            "error": "no Gmail channel available",
+        }
+    try:
+        resp = gmail.send(
+            to_addr=to_addr,
+            subject=subject,
+            body=body,
+            thread_id=thread_id,
+            in_reply_to=in_reply_to,
+            references=references,
+            attachments=attachments,
+        )
+    except Exception as exc:                                        # noqa: BLE001
+        # The provider may have accepted the message before failing. The
+        # intent stays ambiguous and is never retried automatically.
+        mark_intent_unknown(conn, op_id, str(exc), now=now)
+        return {
+            "status": "send_unknown",
+            "operation_id": op_id,
+            "state": "SEND_UNKNOWN",
+            "gmail_id": "",
+            "error": str(exc),
+        }
+    gmail_id = str((resp or {}).get("id", "") or "")
+    complete_intent(conn, op_id, gmail_id, now=now)
+    return {
+        "status": "sent",
+        "operation_id": op_id,
+        "state": "SENT_CONFIRMED",
+        "gmail_id": gmail_id,
+        "error": "",
+    }
+
+
+# ------------------------------------------------------------- reconciliation
+def _field(row: dict, *names: str):
+    for name in names:
+        if name in row and row[name] is not None:
+            return row[name]
+    return ""
+
+
+def _index_side(rows, expected_account: str | None) -> dict[str, Any]:
+    by_id: dict[str, list[dict]] = {}
+    ambiguous: list[dict] = []
+    mismatch: list[dict] = []
+    total = 0
+    for raw in rows or []:
+        row = dict(raw)
+        total += 1
+        acct = str(_field(row, "account", "account_email") or "").strip().lower()
+        if expected_account and acct and acct != expected_account:
+            mismatch.append(row)
+            continue
+        mid = str(_field(row, "gmail_message_id", "message_id", "id") or "").strip()
+        if not mid:
+            # Never join by subject or recipient alone.
+            ambiguous.append(row)
+            continue
+        row["_mid"] = mid
+        by_id.setdefault(mid, []).append(row)
+    duplicates = [
+        {"gmail_message_id": mid, "occurrences": len(items)}
+        for mid, items in sorted(by_id.items())
+        if len(items) > 1
+    ]
+    return {
+        "by_id": by_id,
+        "ambiguous": ambiguous,
+        "mismatch": mismatch,
+        "duplicates": duplicates,
+        "total": total,
+    }
+
+
+def _items(index: dict[str, Any], ids: list[str]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for mid in ids:
+        rows = index["by_id"][mid]
+        item = {"gmail_message_id": mid, "occurrences": len(rows)}
+        first = {k: v for k, v in rows[0].items() if k != "_mid"}
+        item.update(first)
+        out.append(item)
+    return out
+
+
+def _intent_summary(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: row.get(k)
+        for k in (
+            "operation_id",
+            "decision_id",
+            "thread_id",
+            "to_addr",
+            "state",
+            "gmail_message_id",
+            "error",
+            "created_at",
+            "updated_at",
+        )
+    }
+
+
+def reconcile(
+    local_rows,
+    sent_rows,
+    *,
+    account: str | None = None,
+    intents=None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Read-only reconciliation of local ledger rows against Sent observations."""
+    expected = str(account or "").strip().lower() or None
+    local = _index_side(local_rows, expected)
+    sent = _index_side(sent_rows, expected)
+    local_ids = set(local["by_id"])
+    sent_ids = set(sent["by_id"])
+    matched_ids = sorted(local_ids & sent_ids)
+    local_only_ids = sorted(local_ids - sent_ids)
+    sent_only_ids = sorted(sent_ids - local_ids)
+
+    intent_rows = [dict(i) for i in (intents or [])]
+    states: dict[str, int] = {}
+    for row in intent_rows:
+        state = str(row.get("state") or "UNKNOWN")
+        states[state] = states.get(state, 0) + 1
+    pending = [
+        row
+        for row in intent_rows
+        if row.get("state") in ("SEND_STARTED", "SEND_UNKNOWN", "RECONCILIATION_REQUIRED")
+    ]
+    confirmed_missing = [
+        row
+        for row in intent_rows
+        if row.get("state") == "SENT_CONFIRMED"
+        and str(row.get("gmail_message_id") or "").strip() not in local_ids
+    ]
+
+    counts = {
+        "local_total": local["total"],
+        "sent_total": sent["total"],
+        "matched": len(matched_ids),
+        "local_only": len(local_only_ids),
+        "sent_only": len(sent_only_ids),
+        "duplicate_local": len(local["duplicates"]),
+        "duplicate_sent": len(sent["duplicates"]),
+        "ambiguous_local": len(local["ambiguous"]),
+        "ambiguous_sent": len(sent["ambiguous"]),
+        "account_mismatch_local": len(local["mismatch"]),
+        "account_mismatch_sent": len(sent["mismatch"]),
+        "pending_intents": len(pending),
+        "confirmed_intents_missing_from_ledger": len(confirmed_missing),
+    }
+
+    return {
+        "schema": "reconcile.v1",
+        "generated_at": (time.time() if now is None else now),
+        "account": expected or "",
+        "counts": counts,
+        "matched": _items(local, matched_ids),
+        "local_only": _items(local, local_only_ids),
+        "sent_only": _items(sent, sent_only_ids),
+        "duplicate_local": local["duplicates"],
+        "duplicate_sent": sent["duplicates"],
+        "ambiguous_local": local["ambiguous"],
+        "ambiguous_sent": sent["ambiguous"],
+        "account_mismatch_local": local["mismatch"],
+        "account_mismatch_sent": sent["mismatch"],
+        "intent_states": states,
+        "pending_reconciliation": [_intent_summary(r) for r in pending],
+        "confirmed_intents_missing_from_ledger": [
+            _intent_summary(r) for r in confirmed_missing
+        ],
+        "note": (
+            "matched rows are the only confirmed overlap; sent_only observations are "
+            "unexplained evidence to review, not proof of duplicate or missing delivery; "
+            "rows without a stable Gmail message id are ambiguous and are never matched "
+            "by subject"
+        ),
+    }
+
+
+def report_from_db(
+    conn,
+    *,
+    account: str | None = None,
+    sent_rows=None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Build the reconciliation report from local tables plus supplied Sent rows."""
+    ledger = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT l.id, l.decision_id, l.sent_at, l.to_addr, l.thread_id,"
+            " l.gmail_message_id, l.subject, l.body_hash, d.status AS decision_status"
+            " FROM send_ledger l LEFT JOIN decisions d ON d.id = l.decision_id"
+            " ORDER BY l.id"
+        ).fetchall()
+    ]
+    for row in ledger:
+        row["account"] = account or ""
+    intents = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM send_intents ORDER BY created_at, operation_id"
+        ).fetchall()
+    ]
+    return reconcile(
+        ledger, sent_rows or [], account=account, intents=intents, now=now
+    )
+
+
+def normalize_sent_observations(raw) -> list[dict[str, Any]]:
+    """Accept a Sent-folder snapshot in the forgiving shapes operators export."""
+    if isinstance(raw, dict):
+        for key in ("messages", "sent", "observations", "items"):
+            if isinstance(raw.get(key), list):
+                raw = raw[key]
+                break
+        else:
+            raw = [raw]
+    if not isinstance(raw, list):
+        raise ValueError(
+            "Sent observations must be a JSON list or an object with a list field"
+        )
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if isinstance(item, str):
+            out.append({"gmail_message_id": item})
+        elif isinstance(item, dict):
+            out.append(dict(item))
+        else:
+            raise ValueError("Unsupported sent observation entry")
+    return out

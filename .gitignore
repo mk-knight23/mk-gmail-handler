@@ -36,3 +36,6 @@ handler_private.yaml
 knowledge/profile.json
 knowledge/answers.json
 knowledge/resumes/
+
+# local backups (private)
+backups/

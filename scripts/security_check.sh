@@ -24,7 +24,21 @@ if [ "${hist:-0}" != "0" ]; then say "secret file in git history" "FAIL ($hist)"
 for p in data/ logs/ google_client_secret.json .env; do
   if git check-ignore -q "$p" 2>/dev/null; then :; else say ".gitignore covers $p" "FAIL"; fail=1; fi
 done
-[ "$fail" = "0" ] && say ".gitignore coverage" "ok"
+if [ "$fail" = "0" ]; then say ".gitignore coverage" "ok"; fi
+
+# 4b. private candidate knowledge must never be tracked again
+priv_tracked=$(git ls-files 2>/dev/null | grep -E '^knowledge/(answers\.json|profile\.json|resumes/)' || true)
+if [ -n "$priv_tracked" ]; then say "private knowledge untracked" "FAIL: $priv_tracked"; fail=1; else say "private knowledge untracked" "ok"; fi
+for p in knowledge/profile.json knowledge/answers.json knowledge/resumes/; do
+  if git check-ignore -q "$p" 2>/dev/null; then :; else say ".gitignore covers $p" "FAIL"; fail=1; fi
+done
+if [ "$fail" = "0" ]; then say ".gitignore covers private knowledge" "ok"; fi
+priv_hist=$(git log --all --name-only --pretty=format: -- knowledge 2>/dev/null | grep -cE 'knowledge/(answers\.json|profile\.json|resumes/)' || true)
+if [ "${priv_hist:-0}" != "0" ]; then
+  say "private knowledge in git history" "WARN ($priv_hist path references; history purge pending owner approval)"
+else
+  say "private knowledge in git history" "ok"
+fi
 
 # 5. file permissions on secrets and data dirs
 if [ -f google_client_secret.json ]; then

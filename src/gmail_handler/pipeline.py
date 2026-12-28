@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import compose, policy
+from . import compose, policy, reconcile
 from .classify import classify
 from .db import audit, kv_get, kv_set
 from .google.gmail import InboundMessage
@@ -50,7 +50,7 @@ class ProcessResult:
     category: str
     confidence: float
     action: str            # policy intent: send | draft | escalate | quarantine | ignore | hold
-    status: str = ""       # execution outcome: sent | drafted | send_failed | ...
+    status: str = ""       # execution outcome: sent | drafted | send_unknown | reconciliation_required | ...
     company: str | None = None
     matched: bool = False
     sent: bool = False
@@ -438,33 +438,53 @@ class Processor:
                     decision.reasons.append("no Gmail channel available")
                     status = "no_channel"
                 else:
-                    try:
-                        resp = self.gmail.send(
-                            to_addr=msg.from_addr,
-                            subject=draft.subject,
-                            body=draft.body,
-                            thread_id=msg.thread_id,
-                            in_reply_to=msg.rfc_message_id or None,
-                            references=msg.rfc_message_id or None,
-                            attachments=draft.attachments or None,
-                        )
+                    body_hash = hashlib.sha256(draft.body.encode()).hexdigest()
+                    outcome = reconcile.guarded_send(
+                        conn,
+                        self.gmail,
+                        account=self.cfg.account_email,
+                        decision_id=decision_id,
+                        thread_id=msg.thread_id,
+                        to_addr=msg.from_addr,
+                        subject=draft.subject,
+                        body=draft.body,
+                        in_reply_to=msg.rfc_message_id or None,
+                        references=msg.rfc_message_id or None,
+                        attachments=draft.attachments or None,
+                        now=self.clock(),
+                    )
+                    if outcome["status"] == "sent":
                         sent = True
                         status = "sent"
-                        conn.execute(
-                            "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
-                            " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
-                            (decision_id, self.clock(), msg.from_addr, msg.thread_id,
-                             resp.get("id", ""), draft.subject,
-                             hashlib.sha256(draft.body.encode()).hexdigest()),
-                        )
+                        try:
+                            conn.execute(
+                                "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
+                                " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
+                                (decision_id, self.clock(), msg.from_addr, msg.thread_id,
+                                 outcome.get("gmail_id", ""), draft.subject, body_hash),
+                            )
+                        except Exception as exc:            # noqa: BLE001
+                            decision.reasons.append(
+                                f"send confirmed (intent {outcome['operation_id']}) "
+                                f"but ledger write failed: {exc}")
                         conn.execute(
                             "UPDATE threads SET last_outbound=?, followups_sent=0 WHERE id=?",
                             (self.clock(), msg.thread_id),
                         )
                         self._record_outbound(msg, draft)
-                    except Exception as exc:                   # noqa: BLE001
-                        status = "send_failed"
-                        decision.reasons.append(f"send error: {exc}")
+                    elif outcome["status"] == "send_unknown":
+                        status = "send_unknown"
+                        decision.reasons.append(
+                            "send outcome unknown (needs reconciliation, will not auto-retry): "
+                            f"{outcome.get('error', '')}")
+                    elif outcome["status"] == "reconciliation_required":
+                        status = "reconciliation_required"
+                        decision.reasons.append(
+                            "outbound intent already recorded "
+                            f"({outcome.get('state', '')}) — routed to review, not resent")
+                    else:                                   # no_channel
+                        status = "no_channel"
+                        decision.reasons.append(outcome.get("error", "no Gmail channel available"))
 
         elif decision.action in (policy.DRAFT, policy.ESCALATE) and draft is not None:
             if self.stop_file_present() or self.paused():

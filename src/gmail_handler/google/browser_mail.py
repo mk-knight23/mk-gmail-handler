@@ -14,6 +14,7 @@ Safety rules baked in:
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass
 from urllib.parse import quote
@@ -25,6 +26,26 @@ SEND_SEL = "div.T-I.aoO"
 SUBJ_SEL = "h2.hP"
 ROW_SEL = "tr.zA"
 
+# Gmail thread URLs look like:
+#   https://mail.google.com/mail/u/0/#inbox/FMfcgzGxRx...
+#   https://mail.google.com/mail/u/0/#sent/FMfcgzGxRx...
+#   https://mail.google.com/mail/u/0/#search/from%3Ax/FMfcgz...
+_THREAD_URL_RE = re.compile(
+    r"#(?:inbox|all|sent|starred|spam|trash|drafts|important|snoozed|search/[^/]+)"
+    r"/([A-Za-z0-9_-]{8,})"
+)
+
+
+def extract_thread_id(url: str | None) -> str | None:
+    """Return the Gmail thread id embedded in a page URL, or None."""
+    try:
+        if not url:
+            return None
+        m = _THREAD_URL_RE.search(str(url))
+        return m.group(1) if m else None
+    except Exception:
+        return None
+
 
 @dataclass
 class SendResult:
@@ -33,6 +54,7 @@ class SendResult:
     to: str
     subject: str
     detail: str = ""
+    gmail_message_id: str | None = None
 
 
 class BrowserMailer:
@@ -96,6 +118,43 @@ class BrowserMailer:
         if self.verbose:
             print(*a)
 
+    def _capture_thread_id(self) -> str | None:
+        """Best-effort read of the Gmail thread id from the current page.
+
+        Never raises: id capture must not affect the send result. Tries the
+        URL first, then the opened row's data attributes.
+        """
+        try:
+            page = self._page
+            if page is None:
+                return None
+            try:
+                tid = extract_thread_id(page.url)
+                if tid:
+                    return tid
+            except Exception:
+                pass
+            try:
+                raw = page.evaluate("""() => {
+                  const el = document.querySelector('tr.zA.btb') || document.querySelector('tr.zA');
+                  if (!el) return '';
+                  return el.getAttribute('data-legacy-thread-id')
+                      || el.getAttribute('data-thread-id')
+                      || el.getAttribute('data-legacy-last-message-id')
+                      || '';
+                }""")
+                if raw:
+                    s = str(raw).strip()
+                    if s.startswith("#thread-f:"):
+                        s = s[len("#thread-f:"):]
+                    if s:
+                        return s
+            except Exception:
+                pass
+        except Exception:
+            pass
+        return None
+
     # ------------------------------------------------------------------ open
     def _open_message(self, from_email: str, subject_hint: str) -> bool:
         q = f"from:{from_email}"
@@ -133,7 +192,10 @@ class BrowserMailer:
 
     # ----------------------------------------------------------------- reply
     def reply(self, *, from_email: str, subject_hint: str, body: str,
-              mode: str = "draft") -> SendResult:
+              mode: str = "draft", attachment: str | None = None) -> SendResult:
+        if mode not in ("send", "draft"):
+            return SendResult(False, mode, from_email, subject_hint,
+                              f"unsupported mode {mode!r} — refusing to act")
         page = self._page
         if not self._open_message(from_email, subject_hint):
             return SendResult(False, mode, from_email, subject_hint,
@@ -172,6 +234,24 @@ class BrowserMailer:
             return SendResult(False, mode, from_email, subject,
                               f"could not type body: {str(exc)[:120]}")
 
+        if attachment:
+            try:
+                import os as _os
+
+                fi = page.locator('input[type="file"]').last
+                fi.set_input_files(attachment)
+                fname = _os.path.basename(attachment).lower()[:24]
+                for _ in range(14):
+                    page.wait_for_timeout(700)
+                    try:
+                        if fname in (page.locator(BODY_SEL).last.inner_text(timeout=2500) or "").lower():
+                            break
+                    except Exception:
+                        pass
+            except Exception as exc:
+                return SendResult(False, mode, from_email, subject,
+                                  f"attachment failed: {str(exc)[:120]}")
+
         typed = ""
         try:
             typed = page.locator(BODY_SEL).last.inner_text(timeout=4000)
@@ -186,7 +266,8 @@ class BrowserMailer:
             page.keyboard.press("Escape")
             page.wait_for_timeout(2000)
             return SendResult(True, "draft", from_email, subject,
-                              f"draft saved ({len(typed)} chars)")
+                              f"draft saved ({len(typed)} chars)",
+                              self._capture_thread_id())
 
         # ---- send ---------------------------------------------------------
         self._dismiss_banners()
@@ -240,14 +321,16 @@ class BrowserMailer:
 
         # The composer collapsing is the other reliable signal.
         still_open = page.locator(BODY_SEL).count() > 0
+        captured_id = self._capture_thread_id()
         if confirmed or not still_open:
             self.sent_count += 1
             return SendResult(True, "sent", from_email, subject,
-                              "confirmed by Gmail" if confirmed else "composer closed")
+                              "confirmed by Gmail" if confirmed else "composer closed",
+                              captured_id)
 
         # Send was clicked but we could not read a confirmation. Treat this as
         # SENT, not failed: re-sending is far worse than an unconfirmed record.
         self.sent_count += 1
         return SendResult(True, "sent", from_email, subject,
                           "send clicked; confirmation not detected — recorded as sent "
-                          "to prevent a duplicate")
+                          "to prevent a duplicate", captured_id)

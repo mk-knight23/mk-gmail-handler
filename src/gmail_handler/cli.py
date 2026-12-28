@@ -6,12 +6,13 @@ Everything the human needs: authorize, run, pause, inspect, approve, override.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
 from pathlib import Path
 
-from . import followup
+from . import followup, reconcile
 from .config import load_config, PROJECT_ROOT
 from .db import audit, init_db, kv_get, kv_set
 from .knowledge import KnowledgeBase
@@ -313,26 +314,38 @@ def cmd_approvals(args) -> int:
         ):
             print("Refusing to send while in dry_run mode.", file=sys.stderr)
             return 2
+        outcome = reconcile.guarded_send(
+            conn,
+            gmail,
+            account=cfg.account_email,
+            decision_id=decision_id,
+            thread_id=row["thread_id"] or "",
+            to_addr=row["from_addr"] or "",
+            subject=row["subject"] or "",
+            body=row["body"] or "",
+            in_reply_to=row["rfc_message_id"] or None,
+            references=row["rfc_message_id"] or None,
+            now=time.time(),
+        )
+        if outcome["status"] != "sent":
+            audit(conn, "operator", f"approval_send_{outcome['status']}",
+                  str(decision_id), {"operation_id": outcome["operation_id"],
+                                     "error": outcome.get("error", "")})
+            jprint({"decision_id": decision_id, "status": outcome["status"],
+                    "operation_id": outcome["operation_id"],
+                    "error": outcome.get("error", "")})
+            return 1
         try:
-            resp = gmail.send(
-                to_addr=row["from_addr"],
-                subject=row["subject"],
-                body=row["body"],
-                thread_id=row["thread_id"],
-                in_reply_to=row["rfc_message_id"] or None,
-                references=row["rfc_message_id"] or None,
+            conn.execute(
+                "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
+                " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
+                (decision_id, time.time(), row["from_addr"], row["thread_id"],
+                 outcome.get("gmail_id", ""), row["subject"],
+                 hashlib.sha256((row["body"] or "").encode()).hexdigest()),
             )
         except Exception as exc:                            # noqa: BLE001
-            jprint({"status": "send_failed", "error": str(exc)})
-            return 1
-        import hashlib
-        conn.execute(
-            "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
-            " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
-            (decision_id, time.time(), row["from_addr"], row["thread_id"],
-             resp.get("id", ""), row["subject"],
-             hashlib.sha256((row["body"] or "").encode()).hexdigest()),
-        )
+            audit(conn, "operator", "ledger_write_failed", str(decision_id),
+                  {"error": str(exc), "operation_id": outcome["operation_id"]})
         conn.execute("UPDATE threads SET last_outbound=? WHERE id=?",
                      (time.time(), row["thread_id"]))
         conn.execute("UPDATE approvals SET resolved_at=?, resolution=?, resolved_by=? "
@@ -340,12 +353,29 @@ def cmd_approvals(args) -> int:
         conn.execute("UPDATE decisions SET status='sent', updated_at=? WHERE id=?",
                      (time.time(), decision_id))
         audit(conn, "operator", "approval_sent", str(decision_id),
-              {"gmail_id": resp.get("id")})
-        jprint({"decision_id": decision_id, "status": "sent", "gmail_id": resp.get("id")})
+              {"gmail_id": outcome.get("gmail_id"), "operation_id": outcome["operation_id"]})
+        jprint({"decision_id": decision_id, "status": "sent",
+                "gmail_id": outcome.get("gmail_id"),
+                "operation_id": outcome["operation_id"]})
         return 0
 
     print(f"Unknown action {args.action}", file=sys.stderr)
     return 2
+
+
+def cmd_reconcile(args) -> int:
+    """Read-only reconciliation report: local ledger/intents vs Sent evidence."""
+    cfg, conn = _ctx(args)
+    sent_rows = []
+    if getattr(args, "sent_json", None):
+        raw = json.loads(Path(args.sent_json).read_text(encoding="utf-8"))
+        sent_rows = reconcile.normalize_sent_observations(raw)
+    report = reconcile.report_from_db(conn, account=cfg.account_email, sent_rows=sent_rows)
+    if getattr(args, "out", None):
+        Path(args.out).write_text(json.dumps(report, indent=2, default=str),
+                                  encoding="utf-8")
+    jprint(report)
+    return 0
 
 
 def cmd_followups(args) -> int:
@@ -464,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("action", choices=["list", "show", "approve", "reject"])
     sp.add_argument("decision_id", nargs="?", type=int)
     sp.set_defaults(func=cmd_approvals)
+
+    sp = sub.add_parser("reconcile", help="read-only sent-evidence reconciliation (no sending)")
+    sp.add_argument("--sent-json", help="optional JSON snapshot of Sent-folder observations")
+    sp.add_argument("--out", help="optional path to write the JSON report")
+    sp.set_defaults(func=cmd_reconcile)
 
     sp = sub.add_parser("followups", help="show or create follow-ups")
     sp.add_argument("--create", action="store_true")

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 import time
 from pathlib import Path
@@ -21,6 +22,39 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "data" / "inbox_snapshot.json"
+
+# Text Gmail (or an edge WAF) shows when it throttles or blocks a scraper.
+INTERSTITIAL_PHRASES = (
+    "unusual traffic",
+    "too many requests",
+    "rate limit",
+    "we're sorry",
+    "automated queries",
+)
+
+
+def detect_interstitial(text: str) -> str:
+    """Return the matched interstitial phrase (or '') for a page-text blob."""
+    low = (text or "").lower()
+    for phrase in INTERSTITIAL_PHRASES:
+        if phrase in low:
+            return phrase
+    return ""
+
+
+def _page_text(page) -> str:
+    try:
+        return page.inner_text("body")[:6000]
+    except Exception:
+        return ""
+
+
+def _blocked_result(page, text: str) -> dict:
+    phrase = detect_interstitial(text)
+    if not phrase:
+        return {}
+    return {"ok": False, "error": f"gmail rate limited / blocked: {phrase}",
+            "url": getattr(page, "url", ""), "scraped_at": time.time()}
 
 EXTRACT_JS = """
 () => {
@@ -107,6 +141,15 @@ def scrape(max_rows: int = 100, max_pages: int = 40,
         except Exception:
             pass
 
+        blocked = _blocked_result(page, _page_text(page))
+        if blocked:
+            if created:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+            return blocked
+
         rows: list[dict] = []
         seen: set[str] = set()
         pages = 0
@@ -114,6 +157,21 @@ def scrape(max_rows: int = 100, max_pages: int = 40,
         while len(rows) < max_rows and pages < max_pages:
             pages += 1
             batch = page.evaluate(EXTRACT_JS) or []
+            if not batch:
+                # An empty list is usually Gmail still rendering or a soft
+                # throttle page; wait once and retry before giving up.
+                time.sleep(2.0)
+                blocked = _blocked_result(page, _page_text(page))
+                if blocked:
+                    if created:
+                        try:
+                            page.close()
+                        except Exception:
+                            pass
+                    return blocked
+                batch = page.evaluate(EXTRACT_JS) or []
+            if not batch and pages > 1:
+                break
             added = 0
             for r in batch:
                 key = (r.get("id") or "") + "|" + (r.get("subject") or "") + "|" + (r.get("date") or "")
@@ -127,6 +185,16 @@ def scrape(max_rows: int = 100, max_pages: int = 40,
 
             first_id = (batch[0].get("id") if batch else "") or ""
             first_subj = (batch[0].get("subject") if batch else "") or ""
+            # Randomized pause between pages: Gmail throttles fast pagination.
+            time.sleep(random.uniform(1.0, 2.0))
+            blocked = _blocked_result(page, _page_text(page))
+            if blocked:
+                if created:
+                    try:
+                        page.close()
+                    except Exception:
+                        pass
+                return blocked
             # Advance one page using Gmail's "Older" control.
             clicked = False
             try:
@@ -153,6 +221,14 @@ def scrape(max_rows: int = 100, max_pages: int = 40,
                     changed = True
                     break
             if not changed:
+                blocked = _blocked_result(page, _page_text(page))
+                if blocked:
+                    if created:
+                        try:
+                            page.close()
+                        except Exception:
+                            pass
+                    return blocked
                 break
 
         result = {

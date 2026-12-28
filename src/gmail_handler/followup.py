@@ -12,7 +12,7 @@ import json
 import re
 import time
 
-from . import compose
+from . import compose, reconcile
 from .db import audit
 from .knowledge import KnowledgeBase
 
@@ -140,32 +140,51 @@ def create_followup_decision(conn, cfg, kb: KnowledgeBase, thread,
                            (now - 86400,)).fetchone()["c"]
         if (hour < int(cfg.get("safety.max_sends_per_hour", 12))
                 and day < int(cfg.get("safety.max_sends_per_day", 40))):
-            try:
-                resp = gmail.send(
-                    to_addr=last_msg["from_addr"],
-                    subject=draft.subject,
-                    body=draft.body,
-                    thread_id=thread["id"],
-                    in_reply_to=last_msg["rfc_message_id"] or None,
-                    references=last_msg["rfc_message_id"] or None,
-                )
+            outcome = reconcile.guarded_send(
+                conn,
+                gmail,
+                account=cfg.account_email,
+                decision_id=decision_id,
+                thread_id=thread["id"],
+                to_addr=last_msg["from_addr"],
+                subject=draft.subject,
+                body=draft.body,
+                in_reply_to=last_msg["rfc_message_id"] or None,
+                references=last_msg["rfc_message_id"] or None,
+                now=now,
+            )
+            if outcome["status"] == "sent":
                 sent = True
                 status = "sent"
-                conn.execute(
-                    "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
-                    " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
-                    (decision_id, now, last_msg["from_addr"], thread["id"],
-                     resp.get("id", ""), draft.subject,
-                     hashlib.sha256(draft.body.encode()).hexdigest()),
-                )
+                try:
+                    conn.execute(
+                        "INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,"
+                        " gmail_message_id, subject, body_hash) VALUES (?,?,?,?,?,?,?)",
+                        (decision_id, now, last_msg["from_addr"], thread["id"],
+                         outcome.get("gmail_id", ""), draft.subject,
+                         hashlib.sha256(draft.body.encode()).hexdigest()),
+                    )
+                except Exception as exc:                   # noqa: BLE001
+                    conn.execute("UPDATE decisions SET reasons=? WHERE id=?",
+                                 (json.dumps([f"ledger write failed: {exc}",
+                                              f"intent {outcome['operation_id']}"]),
+                                  decision_id))
                 conn.execute(
                     "UPDATE threads SET last_outbound=?, followups_sent=? WHERE id=?",
                     (now, attempt, thread["id"]),
                 )
-            except Exception as exc:                       # noqa: BLE001
-                status = "send_failed"
+            elif outcome["status"] == "send_unknown":
+                status = "send_unknown"
                 conn.execute("UPDATE decisions SET reasons=? WHERE id=?",
-                             (json.dumps([str(exc)]), decision_id))
+                             (json.dumps(["send outcome unknown; not auto-retried",
+                                          str(outcome.get("error", ""))]), decision_id))
+            elif outcome["status"] == "reconciliation_required":
+                status = "reconciliation_required"
+                conn.execute("UPDATE decisions SET reasons=? WHERE id=?",
+                             (json.dumps(["outbound intent already recorded; routed to review",
+                                          str(outcome.get("state", ""))]), decision_id))
+            else:
+                status = "no_channel"
         else:
             status = "rate_limited"
 

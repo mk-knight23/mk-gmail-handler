@@ -78,6 +78,18 @@ _CTA: dict[str, str] = {
         "If something opens on your team where applied AI or production engineering "
         "is the focus, I'd be glad to be considered again."
     ),
+    "application_acknowledgement": (
+        "Thanks for confirming my application is in — I'm very interested in the role and "
+        "glad to provide anything else useful for the review."
+    ),
+    "status_update": (
+        "Thanks for the update — I remain interested and happy to share anything that helps "
+        "the review move forward."
+    ),
+    "other": (
+        "Happy to send a role-specific resume or jump on a call — whichever is more useful "
+        "on your side."
+    ),
 }
 
 # fall-back when the category is unknown
