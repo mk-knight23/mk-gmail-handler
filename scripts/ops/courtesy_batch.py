@@ -15,9 +15,9 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
-from urllib.parse import quote
 
-from playwright.sync_api import sync_playwright
+
+
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = ROOT / "data" / "recruitment.db"
@@ -194,71 +194,11 @@ def record(conn: sqlite3.Connection, addr: str, body: str) -> None:
     conn.commit()
 
 
-def send_one(page, addr: str, body: str) -> str:
-    page.goto("https://mail.google.com/mail/u/0/#search/" + quote("from:" + addr, safe=""),
-              wait_until="domcontentloaded", timeout=90000)
-    page.reload(wait_until="load", timeout=90000)
-    page.wait_for_timeout(4000)
-    for _ in range(12):
-        if page.locator("tr.zA").count():
-            break
-        page.wait_for_timeout(1000)
-    if page.locator("tr.zA").count() == 0:
-        return "no message found"
-    page.evaluate("() => { const r = document.querySelector('tr.zA'); if (r) r.click(); }")
-    page.wait_for_timeout(4500)
-    try:
-        page.get_by_role("button", name="Reply", exact=True).first.click(timeout=12000)
-    except Exception:
-        return "no reply button"
-    page.wait_for_timeout(2000)
-    ed = page.locator('div[aria-label="Message Body"]').last
-    ed.click()
-    page.wait_for_timeout(400)
-    ed.type(body, delay=3)
-    page.wait_for_timeout(800)
-    if len(ed.inner_text()) < 100:
-        return "body did not type"
-    page.locator("div.T-I.aoO").last.click(timeout=15000)
-    page.wait_for_timeout(6000)
-    if page.evaluate("() => document.body.innerText.includes('Message sent')"):
-        return "SENT"
-    return "send unconfirmed"
-
-
 def main() -> int:
-    conn = sqlite3.connect(DB)
-    sent = failed = 0
-    with sync_playwright() as p:
-        b = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
-        ctx = b.contexts[0]
-        page = None
-        for pg in ctx.pages:
-            if "mail.google.com" in pg.url:
-                page = pg
-                break
-        if page is None:
-            page = ctx.new_page()
-            page.set_viewport_size({"width": 1400, "height": 900})
-        for addr, greeting, role, company, custom in TARGETS:
-            if already_sent(conn, addr):
-                print(f"{addr:<42} skip (already in ledger)", flush=True)
-                continue
-            body = custom if custom else ack(greeting, role, company)
-            try:
-                res = send_one(page, addr, body)
-            except Exception as exc:                           # noqa: BLE001
-                res = f"FAILED {str(exc)[:60]}"
-            print(f"{addr:<42} {res}", flush=True)
-            if res == "SENT":
-                record(conn, addr, body)
-                sent += 1
-            else:
-                failed += 1
-        page.close()
-    print(f"summary: sent={sent} failed={failed}", flush=True)
-    sys.stdout.flush()
-    return 0
+    # These historical lists lack approved inbound IDs. Their old click path
+    # bypassed the policy engine and could replay uncertain submissions.
+    print(f"Review only: {len(TARGETS)} archived templates. Use the guarded inbox workflow.")
+    return 2
 
 
 if __name__ == "__main__":

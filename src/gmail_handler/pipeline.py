@@ -94,7 +94,11 @@ class Processor:
 
     def mode(self) -> str:
         override = kv_get(self.conn, "mode_override")
-        return override or self.cfg.get("mode.default", "draft")
+        if override in ("dry_run", "draft", "send"):
+            return override
+        default = self.cfg.get("mode.default", "draft")
+        # An unrecognised override or default must never widen the effective mode.
+        return default if default in ("dry_run", "draft", "send") else "dry_run"
 
     def paused(self) -> bool:
         return kv_get(self.conn, "paused", "0") == "1"
@@ -442,7 +446,7 @@ class Processor:
                     outcome = reconcile.guarded_send(
                         conn,
                         self.gmail,
-                        account=self.cfg.account_email,
+                        cfg=self.cfg, account=self.cfg.account_email,
                         decision_id=decision_id,
                         thread_id=msg.thread_id,
                         to_addr=msg.from_addr,

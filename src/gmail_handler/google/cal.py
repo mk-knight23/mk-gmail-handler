@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from googleapiclient.discovery import build
 
 TAG_PREFIX = "RECRUIT-THREAD:"
 
@@ -23,6 +22,7 @@ class CalendarEvent:
 
 class CalendarChannel:
     def __init__(self, credentials, calendar_id: str = "primary"):
+        from googleapiclient.discovery import build
         self.service = build("calendar", "v3", credentials=credentials,
                              cache_discovery=False)
         self.calendar_id = calendar_id

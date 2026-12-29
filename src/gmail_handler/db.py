@@ -154,6 +154,36 @@ CREATE TABLE IF NOT EXISTS send_intents (
 CREATE INDEX IF NOT EXISTS idx_intent_state ON send_intents(state);
 CREATE INDEX IF NOT EXISTS idx_intent_decision ON send_intents(decision_id);
 
+CREATE TABLE IF NOT EXISTS send_intent_history (
+    id INTEGER PRIMARY KEY,
+    operation_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    gmail_message_id TEXT,
+    error TEXT,
+    recorded_at REAL NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS intent_created AFTER INSERT ON send_intents
+BEGIN
+    INSERT INTO send_intent_history(operation_id,state,gmail_message_id,error,recorded_at)
+    VALUES(NEW.operation_id,NEW.state,NEW.gmail_message_id,NEW.error,NEW.created_at);
+END;
+CREATE TRIGGER IF NOT EXISTS intent_changed AFTER UPDATE ON send_intents
+WHEN NEW.state <> OLD.state OR NEW.gmail_message_id IS NOT OLD.gmail_message_id
+     OR NEW.error IS NOT OLD.error
+BEGIN
+    INSERT INTO send_intent_history(operation_id,state,gmail_message_id,error,recorded_at)
+    VALUES(NEW.operation_id,NEW.state,NEW.gmail_message_id,NEW.error,
+           COALESCE(NEW.updated_at,NEW.created_at));
+END;
+CREATE TRIGGER IF NOT EXISTS intent_history_no_update BEFORE UPDATE ON send_intent_history
+BEGIN
+    SELECT RAISE(ABORT, 'send_intent_history is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS intent_history_no_delete BEFORE DELETE ON send_intent_history
+BEGIN
+    SELECT RAISE(ABORT, 'send_intent_history is append-only');
+END;
+
 CREATE TABLE IF NOT EXISTS approvals (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     decision_id INTEGER UNIQUE REFERENCES decisions(id),

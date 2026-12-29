@@ -234,7 +234,7 @@ offer, suspicious, unknown_info); safety caps; followup cadence; calendar.
 - Chrome CDP on `127.0.0.1:9222` (profile from mk-autoapply).
 - GitHub: account `mk-knight23`, `gh` authenticated.
 - cloudflared (Homebrew) for the public tunnel.
-- AutoApply ledger at `/Users/mkazi/mk-autoapply/applications.csv`.
+- AutoApply ledger at `/Users/mkazi/.mk-autoapply-live/applications.csv`.
 - Secrets: `google_client_secret.json` (mode 600, gitignored, currently deleted
   client), tokens in macOS Keychain via `google/tokenstore.py`.
 

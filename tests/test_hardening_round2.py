@@ -118,19 +118,113 @@ def test_finish_send_attempt_settles_intent(tmp_path):
             "reply_subject": "Re: Hi", "body": "Body text " * 10,
         }
         did = hourly.begin_send_attempt(c, item, "send", "me@example.com")
-        hourly.finish_send_attempt(c, item, "sent", "", "me@example.com", did)
+        hourly.finish_send_attempt(c, item, "sent", "", "me@example.com", did, gmail_id="m1")
         state = c.execute(
             "SELECT state FROM send_intents WHERE decision_id=?", (did,)).fetchone()["state"]
         assert state == "SENT_CONFIRMED"
 
         item2 = dict(item, idem="hourly:v1:test3", key="k3")
         did2 = hourly.begin_send_attempt(c, item2, "send", "me@example.com")
+        # Pre-send refusal (nothing clicked) is a deterministic, retryable failure.
         hourly.finish_send_attempt(c, item2, "failed", "boom", "me@example.com", did2)
         state2 = c.execute(
             "SELECT state FROM send_intents WHERE decision_id=?", (did2,)).fetchone()["state"]
         assert state2 == "FAILED"
+
+        item3 = dict(item, idem="hourly:v1:test4", key="k4")
+        did3 = hourly.begin_send_attempt(c, item3, "send", "me@example.com")
+        # Clicked but no provider id: ambiguous, blocked from replay.
+        hourly.finish_send_attempt(c, item3, "send_unknown", "clicked", "me@example.com", did3)
+        state3 = c.execute(
+            "SELECT state FROM send_intents WHERE decision_id=?", (did3,)).fetchone()["state"]
+        assert state3 == "SEND_UNKNOWN"
     finally:
         c.close()
+
+
+def test_sending_decision_with_terminal_intent_is_reclaimable(tmp_path):
+    """A crash between claim and outcome must not strand a 'sending' decision."""
+    from gmail_handler.db import init_db
+
+    hourly = _load_hourly()
+    c = init_db(tmp_path / "reclaim.db")
+    try:
+        item = {
+            "idem": "hourly:v1:reclaim", "key": "kr", "category": "interview_invitation",
+            "confidence": 0.9, "reason": "eligible", "email": "r@acme.com",
+            "reply_subject": "Re: Hi", "body": "Body text " * 10,
+        }
+        did = hourly.begin_send_attempt(c, item, "send", "me@example.com")
+        assert did is not None
+        # Simulate a crash: decision left 'sending', intent terminal, no ledger row.
+        c.execute("UPDATE send_intents SET state='FAILED', error='crashed' WHERE decision_id=?",
+                  (did,))
+        again = hourly.begin_send_attempt(c, item, "send", "me@example.com")
+        assert again == did
+
+        # With a non-terminal intent the claim must still be refused.
+        c.execute("UPDATE send_intents SET state='SEND_STARTED' WHERE decision_id=?", (did,))
+        assert hourly.begin_send_attempt(c, item, "send", "me@example.com") is None
+    finally:
+        c.close()
+
+
+def test_send_intent_history_is_append_only(conn):
+    from gmail_handler import reconcile
+
+    op = reconcile.begin_intent(
+        conn, operation_id="op-append", decision_id=1, account="me@example.com",
+        thread_id="t", to_addr="r@example.invalid", subject="hi", body_hash="h",
+    )
+    rows = conn.execute("SELECT COUNT(*) c FROM send_intent_history WHERE operation_id='op-append'")
+    assert rows.fetchone()["c"] == 1
+    import sqlite3
+    import pytest
+
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE send_intent_history SET state='X' WHERE operation_id='op-append'")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("DELETE FROM send_intent_history WHERE operation_id='op-append'")
+    assert op["state"] == "SEND_STARTED"
+
+
+def test_guarded_send_permission_error_is_failed_not_unknown(conn, cfg):
+    from unittest.mock import Mock
+    from gmail_handler import reconcile
+    from gmail_handler.db import kv_set
+
+    kv_set(conn, "mode_override", "send")
+    provider = Mock()
+    provider.send.side_effect = PermissionError("Gmail sending disabled")
+    res = reconcile.guarded_send(
+        conn, provider, cfg=cfg, account=cfg.account_email, decision_id=9,
+        thread_id="t9", to_addr="r@example.invalid", subject="hi", body="test")
+    assert res["status"] == "no_channel" and res["state"] == "FAILED"
+    state = conn.execute(
+        "SELECT state FROM send_intents WHERE decision_id=9").fetchone()["state"]
+    assert state == "FAILED"
+    # A failed intent is retryable (not treated as a prior ambiguous attempt).
+    res2 = reconcile.guarded_send(
+        conn, provider, cfg=cfg, account=cfg.account_email, decision_id=9,
+        thread_id="t9", to_addr="r@example.invalid", subject="hi", body="test")
+    assert res2["status"] == "no_channel"
+
+
+def test_resolve_send_outcome_semantics():
+    from types import SimpleNamespace
+
+    hourly = _load_hourly()
+    unknown = SimpleNamespace(ok=False, mode="send_unknown", dispatched=True)
+    refused = SimpleNamespace(ok=False, mode="send", dispatched=False)
+    sent = SimpleNamespace(ok=True, mode="sent", gmail_message_id="m1", dispatched=True)
+    draft = SimpleNamespace(ok=True, mode="draft", dispatched=False)
+    no_id = SimpleNamespace(ok=True, mode="sent", gmail_message_id=None, dispatched=True)
+    assert hourly.resolve_send_outcome("send", unknown) == "send_unknown"
+    assert hourly.resolve_send_outcome("send", refused) == "failed"
+    assert hourly.resolve_send_outcome("send", sent) == "sent"
+    assert hourly.resolve_send_outcome("send", no_id) == "send_unknown"
+    assert hourly.resolve_send_outcome("draft", draft) == "draft"
+    assert hourly.resolve_send_outcome("draft", refused) == "failed"
 
 
 def test_browser_mail_rejects_unknown_mode():
@@ -155,3 +249,102 @@ def test_browser_inbox_detects_interstitial_text():
     blocked = mod._blocked_result(object(), "Too many requests, slow down")
     assert blocked["ok"] is False
     assert "too many requests" in blocked["error"].lower()
+
+
+def test_hourly_claim_is_exclusive_and_atomic(conn):
+    import sqlite3
+    import pytest
+    hourly = _load_hourly()
+    item = {"idem": "synthetic:1", "key": "key", "category": "interest",
+            "email": "test@example.invalid"}
+    conn.execute("""CREATE TRIGGER fail_claim BEFORE INSERT ON send_intents
+                    BEGIN SELECT RAISE(ABORT,'claim failed'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        hourly.begin_send_attempt(conn, item, "send", "me@example.invalid")
+    assert not conn.execute("SELECT * FROM decisions").fetchone()
+    conn.execute("DROP TRIGGER fail_claim")
+    assert hourly.begin_send_attempt(conn, item, "send", "me@example.invalid")
+    assert hourly.begin_send_attempt(conn, item, "send", "me@example.invalid") is None
+    assert hourly.apply_mode_cap("send", "dry_run") == "dry_run"
+
+
+def test_browser_single_attempt_no_confirmation():
+    from unittest.mock import Mock
+    from gmail_handler.google.browser_mail import BrowserMailer
+    browser = BrowserMailer()
+    browser._page = Mock()
+    target = browser._page.locator.return_value
+    target.count.return_value = 1
+    target.click.side_effect = TimeoutError()
+    browser._click_once("r@example.invalid", "hi", lambda: False)
+    target.click.assert_not_called()
+    result = browser._click_once("r@example.invalid", "hi", lambda: True)
+    target.click.assert_called_once()
+    assert not result.ok and result.mode == "send_unknown"
+    assert result.gmail_message_id is None
+
+
+def test_provider_without_id_blocks_changed_decision(conn, cfg):
+    from unittest.mock import Mock
+    from gmail_handler import reconcile
+    from gmail_handler.db import kv_set
+    kv_set(conn, "mode_override", "send")
+    provider = Mock()
+    provider.send.return_value = {}
+    args = dict(account=cfg.account_email, thread_id="t", to_addr="r@example.invalid",
+                subject="hi", body="test", cfg=cfg)
+    assert reconcile.guarded_send(conn, provider, decision_id=2, **args)["status"] == "send_unknown"
+    assert reconcile.guarded_send(conn, provider, decision_id=3, **args)["status"] == "reconciliation_required"
+    args["thread_id"] = "other"
+    assert reconcile.guarded_send(conn, provider, decision_id=2, **args)["status"] == "reconciliation_required"
+    provider.send.assert_called_once()
+    assert [r[0] for r in conn.execute("SELECT state FROM send_intent_history ORDER BY id")] == [
+        "SEND_STARTED", "SEND_UNKNOWN"]
+
+
+def test_stop_disallows_resume_send_and_followup(cfg, conn, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from gmail_handler import cli, followup, reconcile
+    from gmail_handler.db import kv_set, kv_get
+    monkeypatch.setattr(cli, "_ctx", lambda args: (cfg, conn))
+    kv_set(conn, "paused", "1")
+    cfg.stop_file.touch()
+    assert cli.cmd_resume(None) == 2
+    assert cli.cmd_mode(SimpleNamespace(value="send")) == 2
+    assert kv_get(conn, "paused") == "1"
+    kv_set(conn, "mode_override", "send")
+    kv_set(conn, "paused", "0")
+    provider = Mock()
+    assert followup.create_followup_decision(conn, cfg, None, {}, provider) is None
+    outcome = reconcile.guarded_send(
+        conn, provider, cfg=cfg, account=cfg.account_email, decision_id=1,
+        thread_id="thread", to_addr="r@example.invalid", subject="test", body="test")
+    assert outcome["status"] == "no_channel"
+    provider.send.assert_not_called()
+
+
+def test_simultaneous_claims_send_at_most_once(cfg, conn):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from unittest.mock import Mock
+    from gmail_handler import reconcile
+    from gmail_handler.db import connect, kv_set
+    provider = Mock()
+    provider.send.return_value = {"id": "msg"}
+    kv_set(conn, "mode_override", "send")
+    barrier = Barrier(2)
+
+    def compete(_):
+        db = connect(cfg.db_path)
+        try:
+            barrier.wait(timeout=5)
+            return reconcile.guarded_send(
+                db, provider, cfg=cfg, account=cfg.account_email, decision_id=1,
+                thread_id="thread", to_addr="r@example.invalid", subject="s", body="b")["status"]
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(compete, range(2))) == ["reconciliation_required", "sent"]
+    provider.send.assert_called_once()

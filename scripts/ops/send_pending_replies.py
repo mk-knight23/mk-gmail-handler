@@ -1,17 +1,18 @@
-"""Send the outstanding courtesy / interest replies found in the sweep.
+"""Archived courtesy / interest replies (DISABLED — review only).
 
-Drives the real Gmail UI over CDP (no API available). Each reply is verified
-against Gmail's own "Message sent" confirmation before being recorded as sent,
-so a silent failure can never masquerade as success.
+This script used to drive the Gmail UI over CDP and click Send for a hard-coded
+list of recipients. It bypassed STOP/pause/mode, wrote no send_intents row and
+no send_ledger row, and re-sent recipients already recorded in
+``scripts/ops/record_manual_sends.py``. It now refuses to run; live sends must
+go through the guarded inbox workflow (``scripts/ops/hourly_scan.py`` →
+``reconcile.guarded_send`` → ``BrowserMailer.reply`` with ``can_send``).
+
+    ./.venv/bin/python scripts/ops/send_pending_replies.py   # prints and exits 2
 """
 from __future__ import annotations
 
-import os
 import sys
-import time
 from urllib.parse import quote
-
-from playwright.sync_api import sync_playwright
 
 SIG = ("https://mkazi.live/ | https://github.com/mk-knight23 | "
        "https://www.linkedin.com/in/kazi-musharraf/")
@@ -91,6 +92,7 @@ def dismiss(page) -> None:
 
 
 def send_one(page, from_email: str, subject_hint: str, body: str) -> str:
+    """Manual reference only — never called by ``main`` (which refuses to send)."""
     page.goto(f"https://mail.google.com/mail/u/0/#search/{quote('from:' + from_email, safe='')}",
               wait_until="load", timeout=90000)
     for _ in range(16):
@@ -125,25 +127,10 @@ def send_one(page, from_email: str, subject_hint: str, body: str) -> str:
 
 
 def main() -> int:
-    p = sync_playwright().start()
-    b = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
-    ctx = b.contexts[0]
-    page = None
-    for pg in ctx.pages:
-        if "mail.google.com" in pg.url:
-            page = pg
-            break
-    if page is None:
-        page = ctx.new_page()
-        page.set_viewport_size({"width": 1400, "height": 900})
-    for from_email, subj, body in REPLIES:
-        try:
-            print(f"{from_email:<34} -> {send_one(page, from_email, subj, body)}", flush=True)
-        except Exception as exc:                             # noqa: BLE001
-            print(f"{from_email:<34} -> FAILED {str(exc)[:80]}", flush=True)
-    page.close()
-    sys.stdout.flush()
-    os._exit(0)
+    # Archived template list without approved inbound decision IDs: the old click
+    # path bypassed every hold and could replay uncertain sends.
+    print(f"Review only: {len(REPLIES)} archived replies. Use the guarded inbox workflow.")
+    return 2
 
 
 if __name__ == "__main__":

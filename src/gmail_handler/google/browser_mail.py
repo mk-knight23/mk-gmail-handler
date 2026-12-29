@@ -19,7 +19,6 @@ import sys
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from playwright.sync_api import sync_playwright
 
 BODY_SEL = 'div[aria-label="Message Body"]'
 SEND_SEL = "div.T-I.aoO"
@@ -55,6 +54,9 @@ class SendResult:
     subject: str
     detail: str = ""
     gmail_message_id: str | None = None
+    # True only once the Send control was actually clicked; pre-send refusals are
+    # deterministic failures, not ambiguous outcomes.
+    dispatched: bool = False
 
 
 class BrowserMailer:
@@ -66,6 +68,7 @@ class BrowserMailer:
 
     # ------------------------------------------------------------------ setup
     def __enter__(self):
+        from playwright.sync_api import sync_playwright
         self._pw = sync_playwright().start()
         browser = self._pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
         ctx = browser.contexts[0]
@@ -192,10 +195,13 @@ class BrowserMailer:
 
     # ----------------------------------------------------------------- reply
     def reply(self, *, from_email: str, subject_hint: str, body: str,
-              mode: str = "draft", attachment: str | None = None) -> SendResult:
+              mode: str = "draft", attachment: str | None = None,
+              can_send=None) -> SendResult:
         if mode not in ("send", "draft"):
             return SendResult(False, mode, from_email, subject_hint,
                               f"unsupported mode {mode!r} — refusing to act")
+        if mode == "send" and (can_send is None or not can_send()):
+            return SendResult(False, mode, from_email, subject_hint, "send disabled")
         page = self._page
         if not self._open_message(from_email, subject_hint):
             return SendResult(False, mode, from_email, subject_hint,
@@ -266,71 +272,25 @@ class BrowserMailer:
             page.keyboard.press("Escape")
             page.wait_for_timeout(2000)
             return SendResult(True, "draft", from_email, subject,
-                              f"draft saved ({len(typed)} chars)",
-                              self._capture_thread_id())
+                              f"draft saved ({len(typed)} chars)")
 
         # ---- send ---------------------------------------------------------
         self._dismiss_banners()
-        sent_ok = False
-        errors = []
-        # Several strategies, because Gmail's Send button shifts and can sit
-        # under an overlay banner.
-        for attempt in range(3):
-            try:
-                send = page.locator(SEND_SEL)
-                if send.count() == 0:
-                    send = page.locator('[aria-label^="Send"]')
-                target = send.last if send.count() > 1 else send.first
-                target.scroll_into_view_if_needed(timeout=3000)
-                try:
-                    target.click(timeout=4000)
-                except Exception:
-                    target.click(timeout=4000, force=True)
-                sent_ok = True
-                break
-            except Exception as exc:
-                errors.append(str(exc)[:80])
-                self._dismiss_banners()
-                page.keyboard.press("Escape")
-                page.wait_for_timeout(600)
+        return self._click_once(from_email, subject, can_send)
 
-        if not sent_ok:
-            # Final attempt: invoke the click directly in the page.
-            try:
-                page.evaluate("""() => {
-                  const b=[...document.querySelectorAll('div.T-I.aoO, div[aria-label^="Send"]')]
-                    .filter(e=>e.offsetParent!==null);
-                  if(b.length) b[b.length-1].click();
-                }""")
-                sent_ok = True
-            except Exception:
-                return SendResult(False, mode, from_email, subject,
-                                  f"send failed: {'; '.join(errors)[:160]}")
-        page.wait_for_timeout(3500)
-
-        confirmed = False
-        for _ in range(14):
-            try:
-                txt = page.inner_text("body")[:4000].lower()
-                if "message sent" in txt or "sending" in txt:
-                    confirmed = True
-                    break
-            except Exception:
-                pass
-            page.wait_for_timeout(800)
-
-        # The composer collapsing is the other reliable signal.
-        still_open = page.locator(BODY_SEL).count() > 0
-        captured_id = self._capture_thread_id()
-        if confirmed or not still_open:
-            self.sent_count += 1
-            return SendResult(True, "sent", from_email, subject,
-                              "confirmed by Gmail" if confirmed else "composer closed",
-                              captured_id)
-
-        # Send was clicked but we could not read a confirmation. Treat this as
-        # SENT, not failed: re-sending is far worse than an unconfirmed record.
+    def _click_once(self, from_email, subject, can_send):
+        # A click timeout may occur after Gmail accepted the request.
+        # Never retry or promote a thread URL or transient banner to a message ID.
+        target = self._page.locator(SEND_SEL)
+        if not can_send():
+            return SendResult(False, "send", from_email, subject, "send disabled")
+        if target.count() != 1:
+            return SendResult(False, "send", from_email, subject, "send unavailable")
+        try:
+            target.click(timeout=4000)
+        except Exception:
+            detail = "click interrupted, provider outcome unknown"
+        else:
+            detail = "send clicked, verify provider ID in Sent"
         self.sent_count += 1
-        return SendResult(True, "sent", from_email, subject,
-                          "send clicked; confirmation not detected — recorded as sent "
-                          "to prevent a duplicate", captured_id)
+        return SendResult(False, "send_unknown", from_email, subject, detail, dispatched=True)

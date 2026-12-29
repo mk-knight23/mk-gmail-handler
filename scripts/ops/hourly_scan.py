@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from gmail_handler.classify import classify                      # noqa: E402
 from gmail_handler.config import load_config                     # noqa: E402
 from gmail_handler.extract import extract_facts, remote_note     # noqa: E402
-from gmail_handler.db import audit, init_db, kv_get, kv_set      # noqa: E402
+from gmail_handler.db import audit, init_db, kv_get, kv_set, transaction      # noqa: E402
 from gmail_handler.knowledge import KnowledgeBase                # noqa: E402
 from gmail_handler.matching import match_message                 # noqa: E402
 from gmail_handler.notify import Notifier                        # noqa: E402
@@ -134,65 +134,82 @@ def begin_send_attempt(conn, item: dict, action: str, account: str,
     decision row that the planning loop will never treat as retryable.
     """
     now = time.time() if now is None else now
-    conn.execute(
-        """INSERT INTO decisions
-           (idempotency_key, message_id, thread_id, category, action,
-            confidence, reasons, subject, body, status, created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-           ON CONFLICT(idempotency_key) DO UPDATE SET
-               action=excluded.action, subject=excluded.subject, body=excluded.body,
-               status='sending', updated_at=excluded.updated_at
-           WHERE decisions.status IN ('failed', 'sending')""",
-        (item["idem"], item["key"], item["key"], item["category"], action,
-         float(item.get("confidence") or 0),
-         json.dumps([item.get("reason", "")]),
-         item.get("reply_subject", ""), item.get("body", ""),
-         "sending", now, now),
-    )
-    row = conn.execute(
-        "SELECT id FROM decisions WHERE idempotency_key=?", (item["idem"],)
-    ).fetchone()
-    decision_id = row["id"] if row else None
-    if decision_id is not None:
-        try:
-            from gmail_handler.reconcile import begin_intent, body_hash, operation_id
-            op_id = operation_id(account, decision_id, item["key"])
-            begin_intent(
-                conn, operation_id=op_id, decision_id=decision_id,
-                account=account, thread_id=item["key"], to_addr=item.get("email", ""),
-                subject=item.get("reply_subject", ""),
-                body_hash=body_hash(item.get("body", "")), now=now,
-                state="SEND_STARTED",
-            )
-        except Exception:                                  # noqa: BLE001
-            pass
-    conn.commit()
+    from gmail_handler.reconcile import begin_intent, body_hash, operation_id, prior_attempt
+    with transaction(conn):
+        if prior_attempt(conn, account, item["key"], item.get("email", "")):
+            return None
+        claimed = conn.execute(
+            """INSERT INTO decisions
+               (idempotency_key, message_id, thread_id, category, action,
+                confidence, reasons, subject, body, status, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(idempotency_key) DO UPDATE SET
+                   action=excluded.action, subject=excluded.subject, body=excluded.body,
+                   status='sending', updated_at=excluded.updated_at
+               WHERE decisions.status IN ('failed','sending')
+                     AND NOT EXISTS(SELECT 1 FROM send_ledger WHERE decision_id=decisions.id)
+                     AND NOT EXISTS(SELECT 1 FROM send_intents WHERE decision_id=decisions.id
+                                    AND state NOT IN ('FAILED','CANCELLED'))""",
+            (item["idem"], item["key"], item["key"], item["category"], action,
+             float(item.get("confidence") or 0),
+             json.dumps([item.get("reason", "")]),
+             item.get("reply_subject", ""), item.get("body", ""),
+             "sending", now, now),
+        )
+        if not claimed.rowcount:
+            return None
+        row = conn.execute(
+            "SELECT id FROM decisions WHERE idempotency_key=?", (item["idem"],)
+        ).fetchone()
+        decision_id = row["id"] if row else None
+        if decision_id is None:
+            raise RuntimeError("missing outbound decision")
+        begin_intent(
+            conn, operation_id=operation_id(account, decision_id, item["key"]),
+            decision_id=decision_id, account=account, thread_id=item["key"],
+            to_addr=item.get("email", ""), subject=item.get("reply_subject", ""),
+            body_hash=body_hash(item.get("body", "")), now=now,
+        )
     return decision_id
 
 
+def resolve_send_outcome(action: str, res) -> str:
+    """Map a transport result to ``sent`` / ``draft`` / ``send_unknown`` / ``failed``.
+
+    Only a send whose Send control was actually clicked, without a provider id,
+    is ambiguous (``send_unknown``). A refusal before the click is a
+    deterministic, retryable failure.
+    """
+    if action == "draft":
+        return "draft" if (res.ok and res.mode == "draft") else "failed"
+    if res.ok and res.mode == "sent":
+        return "sent" if getattr(res, "gmail_message_id", None) else "send_unknown"
+    if res.mode == "send_unknown" and bool(getattr(res, "dispatched", False)):
+        return "send_unknown"
+    return "failed"
+
+
 def finish_send_attempt(conn, item: dict, outcome: str, detail: str,
-                        account: str, decision_id: int | None,
-                        *, now: float | None = None) -> None:
-    """Settle the durable intent after the provider call (never raises)."""
-    if decision_id is None:
-        return
+                        account: str, decision_id: int,
+                        *, now: float | None = None, gmail_id: str = "") -> None:
+    """A browser signal without a provider ID still requires reconciliation."""
+    from gmail_handler.reconcile import (
+        complete_intent, mark_intent_failed, mark_intent_unknown, operation_id,
+    )
     now = time.time() if now is None else now
-    try:
-        from gmail_handler.reconcile import (
-            complete_intent, mark_intent_failed, operation_id,
-        )
-        op_id = operation_id(account, decision_id, item["key"])
-        if outcome == "sent":
-            complete_intent(conn, op_id, "", now=now)
-        elif outcome == "draft":
-            conn.execute(
-                "UPDATE send_intents SET state='CANCELLED', error=?, updated_at=?"
-                " WHERE operation_id=?",
-                ("draft saved (not sent)", now, op_id))
-        else:
-            mark_intent_failed(conn, op_id, detail or "send failed", now=now)
-    except Exception:                                      # noqa: BLE001
-        pass
+    op_id = operation_id(account, decision_id, item["key"])
+    if outcome == "sent" and gmail_id.strip():
+        complete_intent(conn, op_id, gmail_id, now=now)
+    elif outcome == "draft":
+        conn.execute(
+            "UPDATE send_intents SET state='CANCELLED', error=?, updated_at=?"
+            " WHERE operation_id=?",
+            ("draft saved (not sent)", now, op_id))
+    elif outcome == "send_unknown":
+        mark_intent_unknown(conn, op_id, detail or "provider outcome unresolved", now=now)
+    else:
+        # Nothing was clicked (refused/unavailable): deterministic failure, retryable.
+        mark_intent_failed(conn, op_id, detail or "not dispatched", now=now)
 
 
 def failed_retry_skip_reason(conn, idem: str, *, now: float | None = None,
@@ -233,6 +250,8 @@ def failed_retry_skip_reason(conn, idem: str, *, now: float | None = None,
 
 def apply_mode_cap(mode: str, mode_override: str | None) -> str:
     """Operator `mode_override == 'draft'` is a hard cap: never escalate to send."""
+    if mode_override not in (None, "draft", "send"):
+        return "dry_run"
     if mode_override == "draft" and mode == "send":
         return "draft"
     return mode
@@ -527,77 +546,88 @@ def main() -> int:
                     stats["skipped_other"] = stats.get("skipped_other", 0) + 1
                     continue
                 account = str(cfg.get("account.email", ""))
-                decision_id = None
-                try:
-                    decision_id = begin_send_attempt(conn, item, action, account)
-                except Exception:                          # noqa: BLE001
-                    decision_id = None
+                from gmail_handler.reconcile import send_enabled
+                if action == "send" and not send_enabled(conn, cfg):
+                    stats["halted"] = "send disabled"
+                    break
+                decision_id = begin_send_attempt(conn, item, action, account)
+                if decision_id is None:
+                    stats["skipped_other"] = stats.get("skipped_other", 0) + 1
+                    continue
                 res = mailer.reply(
                     from_email=item["email"],
                     subject_hint=item["subject"],
                     body=item["body"],
                     mode=action,
                     attachment=att or None,
+                    can_send=lambda: send_enabled(conn, cfg),
                 )
                 if res.ok and res.mode in ("sent", "draft"):
                     time.sleep(random.uniform(4.0, 10.0))
-                outcome = res.mode if res.ok else "failed"
+                outcome = resolve_send_outcome(action, res)
                 item["result"] = outcome
                 item["detail"] = res.detail
                 results.append(item)
-                if res.ok and outcome == "sent":
+                if outcome == "sent":
                     stats["sent"] += 1
-                elif res.ok and outcome == "draft":
+                elif outcome == "draft":
                     stats["drafted"] += 1
                 else:
                     stats["failed"] += 1
 
                 status = "sent" if outcome == "sent" else (
                     "drafted" if outcome == "draft" else "failed")
-                try:
+                if outcome == "send_unknown":
+                    status = "send_unknown"
+                    stats[status] = stats.get(status, 0) + 1
+                with transaction(conn):
                     finish_send_attempt(conn, item, outcome, str(res.detail or ""),
-                                        account, decision_id)
-                except Exception:                      # noqa: BLE001
-                    pass
-                conn.execute(
-                    """INSERT INTO decisions
-                       (idempotency_key, message_id, thread_id, category, action,
-                        confidence, reasons, subject, body, status, created_at, updated_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-                       ON CONFLICT(idempotency_key) DO UPDATE SET
-                           action=excluded.action, reasons=excluded.reasons,
-                           subject=excluded.subject, body=excluded.body,
-                           status=excluded.status, updated_at=excluded.updated_at,
-                           last_attempt_at=excluded.updated_at,
-                           attempts=CASE WHEN excluded.status='failed'
-                                         THEN COALESCE(attempts,0)+1
-                                         ELSE attempts END""",
-                    (item["idem"], item["key"], item["key"], item["category"],
-                     action, item["confidence"],
-                     json.dumps([item["reason"], res.detail]),
-                     item["reply_subject"], item["body"], status,
-                     time.time(), time.time()))
-                conn.execute(
-                    "INSERT INTO audit_log(ts,actor,action,target,detail) VALUES(?,?,?,?,?)",
-                    (time.time(), "hourly", status, item["email"],
-                     json.dumps({"category": item["category"],
-                                 "kind": item["kind"],
-                                 "detail": res.detail})))
-                if outcome == "sent":
-                    gmail_id = ""
-                    try:
-                        gmail_id = str(getattr(res, "gmail_message_id", None) or "")
-                    except Exception:                  # noqa: BLE001
-                        gmail_id = ""
+                                        account, decision_id, gmail_id=res.gmail_message_id or "")
                     conn.execute(
-                        """INSERT INTO send_ledger
-                           (decision_id, sent_at, to_addr, thread_id, gmail_message_id,
-                            subject, body_hash)
-                           VALUES ((SELECT id FROM decisions WHERE idempotency_key=?),
-                                   ?,?,?,?,?,?)""",
-                        (item["idem"], time.time(), item["email"], item["key"],
-                         gmail_id, item["reply_subject"],
-                         hashlib.sha256(item["body"].encode()).hexdigest()))
+                        """INSERT INTO decisions
+                           (idempotency_key, message_id, thread_id, category, action,
+                            confidence, reasons, subject, body, status, created_at, updated_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                           ON CONFLICT(idempotency_key) DO UPDATE SET
+                               action=excluded.action, reasons=excluded.reasons,
+                               subject=excluded.subject, body=excluded.body,
+                               status=excluded.status, updated_at=excluded.updated_at,
+                               last_attempt_at=excluded.updated_at,
+                               attempts=CASE WHEN excluded.status='failed'
+                                             THEN COALESCE(attempts,0)+1
+                                             ELSE attempts END""",
+                        (item["idem"], item["key"], item["key"], item["category"],
+                         action, item["confidence"],
+                         json.dumps([item["reason"], res.detail]),
+                         item["reply_subject"], item["body"], status,
+                         time.time(), time.time()))
+                    conn.execute(
+                        "INSERT INTO audit_log(ts,actor,action,target,detail) VALUES(?,?,?,?,?)",
+                        (time.time(), "hourly", status, item["email"],
+                         json.dumps({"category": item["category"],
+                                     "kind": item["kind"],
+                                     "detail": res.detail})))
+                    if outcome == "sent":
+                        # Same transaction as the intent/decision so a crash cannot leave a
+                        # confirmed send with no ledger row.
+                        gmail_id = ""
+                        try:
+                            gmail_id = str(getattr(res, "gmail_message_id", None) or "")
+                        except Exception:              # noqa: BLE001
+                            gmail_id = ""
+                        conn.execute(
+                            """INSERT INTO send_ledger
+                               (decision_id, sent_at, to_addr, thread_id, gmail_message_id,
+                                subject, body_hash)
+                               VALUES ((SELECT id FROM decisions WHERE idempotency_key=?),
+                                       ?,?,?,?,?,?)""",
+                            (item["idem"], time.time(), item["email"], item["key"],
+                             gmail_id, item["reply_subject"],
+                             hashlib.sha256(item["body"].encode()).hexdigest()))
+                if outcome == "send_unknown":
+                    # Independent recipients keep going; this one is recorded for review
+                    # and blocked from replay by prior_attempt().
+                    stats["needs_reconciliation"] = stats.get("needs_reconciliation", 0) + 1
     stats["replies"] = results
 
     kv_set(conn, "last_run_at", str(time.time()))

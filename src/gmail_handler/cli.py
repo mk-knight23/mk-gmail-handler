@@ -37,7 +37,9 @@ def build_components(cfg, conn, *, with_google: bool = True, notifier=None):
             creds = auth.credentials()
             from .google.cal import CalendarChannel
             from .google.gmail import GmailChannel
-            gmail = GmailChannel(creds)
+            gmail = GmailChannel(creds, can_send=lambda: reconcile.send_enabled(conn, cfg))
+            if not cfg.account_email or gmail.profile().get("emailAddress", "").lower() != cfg.account_email.lower():
+                raise RuntimeError("Gmail account does not match configured mailbox")
             try:
                 calendar = CalendarChannel(creds)
             except Exception:
@@ -71,7 +73,7 @@ def cmd_check(args) -> int:
         "project": str(PROJECT_ROOT),
         "account": cfg.account_email,
         "mode": kv_get(conn, "mode_override") or cfg.get("mode.default"),
-        "paused": kv_get(conn, "paused", "0") == "1",
+        "paused": cfg.stop_file.exists() or kv_get(conn, "paused", "0") != "0",
         "stop_file": cfg.stop_file.exists(),
         "client_secret_present": auth.has_client_secret(),
         "auth": auth.status(),
@@ -183,7 +185,7 @@ def cmd_status(args) -> int:
     q = lambda sql: conn.execute(sql).fetchone()["c"]  # noqa: E731
     out = {
         "mode": kv_get(conn, "mode_override") or cfg.get("mode.default"),
-        "paused": kv_get(conn, "paused", "0") == "1",
+        "paused": cfg.stop_file.exists() or kv_get(conn, "paused", "0") != "0",
         "last_run_at": kv_get(conn, "last_run_at"),
         "totals": {
             "applications_imported": q("SELECT COUNT(*) c FROM applications"),
@@ -241,6 +243,9 @@ def cmd_mode(args) -> int:
     if args.value not in ("dry_run", "draft", "send"):
         print("mode must be one of: dry_run, draft, send", file=sys.stderr)
         return 2
+    if args.value == "send" and cfg.stop_file.exists():
+        print("STOP is active", file=sys.stderr)
+        return 2
     kv_set(conn, "mode_override", args.value)
     audit(conn, "operator", "mode_changed", args.value)
     jprint({"mode": args.value})
@@ -257,6 +262,9 @@ def cmd_pause(args) -> int:
 
 def cmd_resume(args) -> int:
     cfg, conn = _ctx(args)
+    if cfg.stop_file.exists():
+        print("STOP is active", file=sys.stderr)
+        return 2
     kv_set(conn, "paused", "0")
     audit(conn, "operator", "resumed")
     jprint({"paused": False})
@@ -305,19 +313,23 @@ def cmd_approvals(args) -> int:
         return 0
 
     if args.action == "approve":
+        if not reconcile.send_enabled(conn, cfg):
+            print("Send disabled by STOP, pause or mode", file=sys.stderr)
+            return 2
+        if not conn.execute(
+            "SELECT 1 FROM approvals WHERE decision_id=? AND resolved_at IS NULL",
+            (decision_id,),
+        ).fetchone():
+            print("No pending approval", file=sys.stderr)
+            return 2
         proc, kb, gmail, cal = build_components(cfg, conn)
         if gmail is None:
             print("Not authenticated — cannot send.", file=sys.stderr)
             return 2
-        if kv_get(conn, "mode_override") == "dry_run" or (
-            not kv_get(conn, "mode_override") and cfg.get("mode.default") == "dry_run"
-        ):
-            print("Refusing to send while in dry_run mode.", file=sys.stderr)
-            return 2
         outcome = reconcile.guarded_send(
             conn,
             gmail,
-            account=cfg.account_email,
+            cfg=cfg, account=cfg.account_email,
             decision_id=decision_id,
             thread_id=row["thread_id"] or "",
             to_addr=row["from_addr"] or "",

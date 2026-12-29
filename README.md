@@ -1,6 +1,6 @@
 # MK Gmail Handler
 
-**v1.0.0 — AI-Powered Recruitment Communication** · Autonomous recruitment communication agent for `teachdeepseek@gmail.com`.
+**v1.0.1 — AI-Powered Recruitment Communication** · Autonomous recruitment communication agent for `teachdeepseek@gmail.com`.
 
 MK Gmail Handler owns everything that happens *after* you apply: it watches
 Gmail continuously, sorts every message into the right place, understands what
@@ -291,7 +291,7 @@ test [-k EXPR]
 threads, messages, decisions, send_ledger, approvals, followups,
 calendar_events, assessments, offers, audit_log, blocks.
 
-The AutoApply ledger is **only ever read** (`/Users/mkazi/mk-autoapply`).
+The AutoApply ledger is **only ever read** (`/Users/mkazi/.mk-autoapply-live`).
 
 ## Deployment
 

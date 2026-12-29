@@ -22,7 +22,7 @@ FILES = ("profile.json", "answers.json")
 
 def main() -> int:
     cfg = load_config()
-    src = Path(cfg.get("paths.autoapply_dir", "/Users/mkazi/mk-autoapply"))
+    src = Path(cfg.get("paths.autoapply_dir", "/Users/mkazi/.mk-autoapply-live"))
     dst = ROOT / "knowledge"
     dst.mkdir(parents=True, exist_ok=True)
 

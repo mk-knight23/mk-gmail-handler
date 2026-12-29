@@ -41,7 +41,7 @@ shared facts; Gmail Handler never writes back.
 
 ## Integration (as implemented here)
 
-- `config.yaml` `paths.ledger` → `/Users/mkazi/mk-autoapply/applications.csv`
+- `config.yaml` `paths.ledger` → `/Users/mkazi/.mk-autoapply-live/applications.csv`
   (read-only). `hourly_scan` calls `matching.import_ledger()` each run —
   idempotent, read-only, sync only.
 - Gmail Handler owns its own SQLite DB, its own launchd jobs

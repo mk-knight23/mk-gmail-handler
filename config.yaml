@@ -8,8 +8,11 @@ account:
 
 paths:
   # MK AutoApply — read-only ledger source (live, updated by the auto-applier).
-  autoapply_dir: /Users/mkazi/mk-autoapply
-  ledger: /Users/mkazi/mk-autoapply/applications.csv
+  # Canonical operating runtime is ~/.mk-autoapply-live (v1.0.48 as of 2026-12-30);
+  # candidate data lives under ~/mk-autoapply-data. The old ~/mk-autoapply path no
+  # longer exists, which made every ledger import a silent no-op.
+  autoapply_dir: /Users/mkazi/.mk-autoapply-live
+  ledger: /Users/mkazi/.mk-autoapply-live/applications.csv
   # Shared knowledge base — vendored copy in this repo (synced by
   # scripts/setup/sync_knowledge.py). Both products read the same facts.
   profile_json: knowledge/profile.json

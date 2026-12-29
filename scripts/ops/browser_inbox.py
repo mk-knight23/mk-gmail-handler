@@ -18,7 +18,6 @@ import sys
 import time
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "data" / "inbox_snapshot.json"
@@ -103,6 +102,7 @@ COUNT_JS = """
 def scrape(max_rows: int = 100, max_pages: int = 40,
            url: str = "https://mail.google.com/mail/u/0/#inbox",
            force_new: bool = False) -> dict:
+    from playwright.sync_api import sync_playwright
     p = sync_playwright().start()
     browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
     ctx = browser.contexts[0]

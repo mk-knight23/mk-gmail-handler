@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send a curated batch of replies, with guards and post-send verification.
+"""Preview a curated batch of replies offline.
 
 Usage:
     ./.venv/bin/python scripts/reply_batch.py [--dry] [--file data/reply_batch.json]
@@ -8,23 +8,20 @@ Guards, in order:
   * STOP file / paused
   * 24h per-recipient cooldown + identical-thread check (send_ledger)
   * explicit skip list
-After sending, re-reads the Gmail Sent folder and reconciles what actually left.
+Live dispatch requires an approved inbound decision in the guarded inbox workflow.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from gmail_handler.config import load_config                      # noqa: E402
-from gmail_handler.db import audit, init_db, kv_get                # noqa: E402
+from gmail_handler.db import init_db, kv_get                # noqa: E402
 from gmail_handler.knowledge import KnowledgeBase                  # noqa: E402
 from gmail_handler.outreach import build_outreach                  # noqa: E402
 
@@ -99,55 +96,8 @@ def main() -> int:
         print("nothing to do")
         return 0
 
-    from gmail_handler.google.browser_mail import BrowserMailer
-    results = []
-    with BrowserMailer(verbose=False) as mailer:
-        for p in plan:
-            res = mailer.reply(from_email=p["email"], subject_hint=p["subject"],
-                               body=p["body"], mode="send")
-            outcome = "sent" if (res.ok and res.mode == "sent") else "failed"
-            results.append({**p, "outcome": outcome, "detail": res.detail})
-            print(f"  {outcome:<7} {p['email']:<38} {res.detail[:60]}")
-
-            idem = "batch:v1:" + hashlib.sha256(
-                (p["email"] + p["subject"]).encode()).hexdigest()[:24]
-            conn.execute(
-                """INSERT OR IGNORE INTO decisions
-                   (idempotency_key, message_id, thread_id, category, action, confidence,
-                    reasons, subject, body, status, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (idem, idem, idem, "manual_batch", "send", 1.0,
-                 json.dumps([res.detail]), p["reply_subject"], p["body"],
-                 outcome, time.time(), time.time()))
-            if outcome == "sent":
-                conn.execute(
-                    """INSERT INTO send_ledger(decision_id, sent_at, to_addr, thread_id,
-                       gmail_message_id, subject, body_hash)
-                       VALUES ((SELECT id FROM decisions WHERE idempotency_key=?),
-                               ?,?,?,?,?,?)""",
-                    (idem, time.time(), p["email"], idem, "", p["reply_subject"],
-                     hashlib.sha256(p["body"].encode()).hexdigest()))
-            audit(conn, "batch", outcome, p["email"], {"detail": res.detail})
-
-    # ---- verify against Gmail's Sent folder -----------------------------
-    snap = ROOT / "data" / "batch_sent_check.json"
-    subprocess.run([
-        str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "ops" / "browser_inbox.py"),
-        "--url", "https://mail.google.com/mail/u/0/#search/in%3Asent%20newer_than%3A1d",
-        "--max", "30", "--pages", "1", "--fresh", "--out", str(snap),
-    ], cwd=str(ROOT), capture_output=True, text=True, timeout=300)
-
-    sent = []
-    if snap.exists():
-        sent = [(r.get("email", "").lower(), hourly._norm_subj(r.get("subject", "")))
-                for r in json.loads(snap.read_text()).get("rows", [])]
-    print("\n=== VERIFIED IN GMAIL SENT FOLDER ===")
-    for p in results:
-        hit = any(e == p["email"].lower()
-                  and s == hourly._norm_subj(p["reply_subject"]) for e, s in sent)
-        print(f"  {'YES' if hit else 'no ':>3}  {p['email']:<38} {p['reply_subject'][:42]}")
-    print(f"\nsent folder total (24h): {len(sent)}")
-    return 0
+    print("Review only: use the guarded inbox workflow for approved decisions.")
+    return 2
 
 
 if __name__ == "__main__":

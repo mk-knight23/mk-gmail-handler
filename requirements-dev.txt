@@ -1,0 +1,4 @@
+# Dev/test dependencies (mirrors [project.optional-dependencies] "dev" in pyproject.toml).
+# Install runtime too: pip install -r requirements.txt -r requirements-dev.txt
+pytest>=8.0
+pypdf>=7.2.0

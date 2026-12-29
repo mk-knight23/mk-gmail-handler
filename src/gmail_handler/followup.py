@@ -13,7 +13,7 @@ import re
 import time
 
 from . import compose, reconcile
-from .db import audit
+from .db import audit, kv_get
 from .knowledge import KnowledgeBase
 
 INACTIVE_STATUSES = ("open",)
@@ -82,6 +82,8 @@ def threads_due(conn, cfg, now: float | None = None) -> list:
 def create_followup_decision(conn, cfg, kb: KnowledgeBase, thread,
                              gmail=None, now: float | None = None) -> dict | None:
     now = now or time.time()
+    if cfg.stop_file.exists() or kv_get(conn, "paused", "0") != "0":
+        return None
     attempt = (thread["followups_sent"] or 0) + 1
 
     app = conn.execute(
@@ -143,7 +145,7 @@ def create_followup_decision(conn, cfg, kb: KnowledgeBase, thread,
             outcome = reconcile.guarded_send(
                 conn,
                 gmail,
-                account=cfg.account_email,
+                cfg=cfg, account=cfg.account_email,
                 decision_id=decision_id,
                 thread_id=thread["id"],
                 to_addr=last_msg["from_addr"],

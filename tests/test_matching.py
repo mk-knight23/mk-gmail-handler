@@ -1,4 +1,4 @@
-"""Application matching tests, including against the real AutoApply ledger."""
+"""Application matching tests, including a large synthetic AutoApply ledger."""
 
 from __future__ import annotations
 
@@ -67,10 +67,17 @@ def test_ambiguous_company_flags(conn, seeded_apps):
     assert m.ambiguous is True
 
 
-def test_real_ledger_import(conn, cfg):
-    if not cfg.ledger_path.exists():
-        pytest.skip("AutoApply ledger not present")
-    res = import_ledger(conn, cfg.ledger_path)
+@pytest.fixture
+def ledger(cfg):
+    cfg.ledger_path.write_text(
+        "timestamp,platform,job_id,title,company,url,status,reason,application_id\n"
+        + "".join(f"2026-01-01,fixture,{i},Engineer,TestCompany{i},https://example.invalid/{i},submitted,,{i}\n"
+                  for i in range(10001)), encoding="utf8")
+    return cfg.ledger_path
+
+
+def test_ledger_import(conn, ledger):
+    res = import_ledger(conn, ledger)
     assert res["ok"]
     total = conn.execute("SELECT COUNT(*) c FROM applications").fetchone()["c"]
     submitted = conn.execute(
@@ -80,22 +87,18 @@ def test_real_ledger_import(conn, cfg):
     assert submitted > 1_000, f"expected many submissions, got {submitted}"
 
 
-def test_real_ledger_import_is_idempotent(conn, cfg):
-    if not cfg.ledger_path.exists():
-        pytest.skip("AutoApply ledger not present")
-    first = import_ledger(conn, cfg.ledger_path)
+def test_ledger_import_is_idempotent(conn, ledger):
+    first = import_ledger(conn, ledger)
     before = conn.execute("SELECT COUNT(*) c FROM applications").fetchone()["c"]
-    second = import_ledger(conn, cfg.ledger_path)
+    second = import_ledger(conn, ledger)
     after = conn.execute("SELECT COUNT(*) c FROM applications").fetchone()["c"]
     assert first["inserted"] > 0
     assert before == after
     assert second["inserted"] == 0
 
 
-def test_real_ledger_matches_a_known_company(conn, cfg):
-    if not cfg.ledger_path.exists():
-        pytest.skip("AutoApply ledger not present")
-    import_ledger(conn, cfg.ledger_path)
+def test_ledger_matches_a_known_company(conn, ledger):
+    import_ledger(conn, ledger)
     row = conn.execute(
         "SELECT company FROM applications WHERE status='submitted' "
         "AND company IS NOT NULL AND company != '' LIMIT 1").fetchone()

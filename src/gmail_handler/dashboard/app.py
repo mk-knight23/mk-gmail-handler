@@ -222,11 +222,11 @@ def make_handler(cfg):
             path = parsed.path
             if path == "/api/health":
                 from gmail_handler import __version__
-                paused = False
+                paused = True
                 try:
                     c = connect(cfg.db_path)
                     try:
-                        paused = kv_get(c, "paused", "0") == "1"
+                        paused = cfg.stop_file.exists() or kv_get(c, "paused", "0") != "0"
                     finally:
                         c.close()
                 except Exception:
@@ -257,7 +257,9 @@ def make_handler(cfg):
                         cookie = f"mkgh={TOKEN}; Path=/; HttpOnly; SameSite=Strict"
                     self._send(200, html.encode(), "text/html; charset=utf-8", cookie=cookie)
                 elif path == "/api/summary":
-                    self._json(_summary(conn))
+                    summary = _summary(conn)
+                    summary["paused"] = summary["paused"] or cfg.stop_file.exists()
+                    self._json(summary)
                 elif path == "/api/activity":
                     self._json(_activity(conn))
                 elif path == "/api/insights":
@@ -285,6 +287,10 @@ def make_handler(cfg):
                 if path == "/api/control":
                     action = payload.get("action")
                     value = payload.get("value")
+                    if cfg.stop_file.exists() and (
+                        action == "resume" or (action == "mode" and value == "send")
+                    ):
+                        return self._json({"error": "STOP is active"}, 409)
                     if action == "pause":
                         kv_set(conn, "paused", "1")
                     elif action == "resume":

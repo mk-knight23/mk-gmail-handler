@@ -4,6 +4,46 @@ All notable changes to **MK Gmail Handler**.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning follows
 [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
 
+## [1.0.1] — 2026-12-30 — CI parity, fail-closed sending, append-only send history
+
+Recovery release. No live sends, no campaign activation.
+
+### Fixed
+- **CI dependency parity**: the workflow installed only `pytest pyyaml pypdf`, so
+  collection failed on `ModuleNotFoundError: googleapiclient`. Added `requirements.txt`
+  and `requirements-dev.txt` (mirroring `pyproject.toml`), CI installs both, and the
+  security check now always runs (`if: always()`).
+- **Import-light modules**: `googleapiclient` and `playwright` imports moved inside
+  functions/constructors (`google/gmail.py`, `google/cal.py`, `scripts/ops/browser_inbox.py`)
+  so tests and tooling load without the optional Google stack.
+- **Send guard fails closed**: `GmailChannel(..., can_send=...)` refuses `messages().send`
+  unless `reconcile.send_enabled(conn, cfg)` is true (no STOP file, not paused through the
+  DB, effective mode `send`). `guarded_send` now runs inside one transaction, rejects a
+  decision already present in `send_ledger`, and blocks ambiguous recipients through
+  `prior_attempt()` across transports.
+- **Operator commands refuse to weaken holds**: `mode send` and `resume` exit 2 while
+  STOP is present; `approve` requires `send_enabled`. `check`/`status` report `paused`
+  true when STOP exists or the DB pause flag is not `0`.
+- **Account identity check**: `build_components` refuses to start when the Gmail
+  profile does not match the configured mailbox.
+
+### Added
+- `send_intent_history` table with AFTER INSERT/UPDATE triggers on `send_intents`
+  (append-only outbound reconciliation trail).
+- Regression tests in `tests/test_hardening_round2.py` for the guard, double-send
+  prevention and STOP/pause interactions.
+
+### Changed
+- `tests/test_matching.py` now builds a 10,001-row synthetic ledger fixture instead of
+  depending on the private AutoApply `applications.csv` (previously skipped when absent).
+- Full suite: 276 passed, 0 skipped. `bash scripts/security_check.sh` passes.
+
+### Known
+- `mk-gmail-handler` history still references previously-committed private knowledge
+  files (`knowledge/profile.json`, `knowledge/answers.json`, `knowledge/resumes/*`).
+  They are untracked at HEAD since `da5d9d9`, but the repository is public; history
+  purge requires owner approval and is not part of this release.
+
 ## [1.0.0] — 2026-12-15 — Synchronized Product Baseline
 
 Baseline timestamp: `2026-12-15T12:51:02+05:30` (Asia/Kolkata).

@@ -1,0 +1,8 @@
+# Runtime dependencies (mirrors [project.dependencies] and the "google" extra in pyproject.toml).
+# Keep ranges in sync with pyproject.toml when bumping dependencies.
+PyYAML>=6.0
+playwright>=1.40
+google-api-python-client>=2.100
+google-auth>=2.23
+google-auth-oauthlib>=1.1
+cryptography>=41.0

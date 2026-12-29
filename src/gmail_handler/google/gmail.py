@@ -18,7 +18,6 @@ from html import unescape
 from pathlib import Path
 from typing import Any
 
-from googleapiclient.discovery import build
 
 
 @dataclass
@@ -89,7 +88,9 @@ def _walk_parts(payload: dict, out: dict) -> None:
 class GmailChannel:
     """Thin wrapper over the Gmail REST API."""
 
-    def __init__(self, credentials, user: str = "me"):
+    def __init__(self, credentials, user: str = "me", *, can_send=None):
+        self.can_send = can_send
+        from googleapiclient.discovery import build
         self.service = build("gmail", "v1", credentials=credentials, cache_discovery=False)
         self.user = user
         self._label_cache: dict[str, str] = {}
@@ -231,6 +232,8 @@ class GmailChannel:
         payload: dict[str, Any] = {"raw": raw}
         if thread_id:
             payload["threadId"] = thread_id
+        if self.can_send is None or not self.can_send():
+            raise PermissionError("Gmail sending disabled")
         return self.service.users().messages().send(
             userId=self.user, body=payload
         ).execute()

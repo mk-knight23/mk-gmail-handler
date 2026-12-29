@@ -19,6 +19,8 @@ import hashlib
 import time
 from typing import Any
 
+from .db import kv_get, transaction
+
 STATES = (
     "PREPARED",
     "APPROVED",
@@ -169,10 +171,30 @@ def mark_reconciliation_required(
     )
 
 
+def prior_attempt(conn, account, thread_id, to_addr, decision_id=None):
+    """Block ambiguous recipients across transports, including regenerated decisions."""
+    return conn.execute(
+        """SELECT operation_id FROM send_intents
+           WHERE state NOT IN ('FAILED','CANCELLED')
+           AND (decision_id=? OR (lower(account)=lower(?) AND state!='SENT_CONFIRMED'
+                AND (thread_id=? OR lower(trim(to_addr))=lower(trim(?))))) LIMIT 1""",
+        (decision_id, account, thread_id, to_addr),
+    ).fetchone()
+
+
+def send_enabled(conn, cfg) -> bool:
+    return (
+        not cfg.stop_file.exists()
+        and kv_get(conn, "paused", "0") == "0"
+        and (kv_get(conn, "mode_override") or cfg.get("mode.default")) == "send"
+    )
+
+
 def guarded_send(
     conn,
     gmail,
     *,
+    cfg=None,
     account: str,
     decision_id: int,
     thread_id: str,
@@ -191,37 +213,53 @@ def guarded_send(
     """
     now = time.time() if now is None else now
     op_id = operation_id(account, decision_id, thread_id)
-    existing = get_intent(conn, op_id)
-    if existing and existing.get("state") in BLOCKING_STATES:
-        state = str(existing.get("state") or "")
-        if state in ("SEND_STARTED", "SEND_UNKNOWN"):
-            mark_reconciliation_required(conn, op_id, None, now=now)
-        return {
-            "status": "reconciliation_required",
-            "operation_id": op_id,
-            "state": state,
-            "gmail_id": str(existing.get("gmail_message_id") or ""),
-            "error": "outbound intent already recorded; review instead of resending",
-        }
-    intent = begin_intent(
-        conn,
-        operation_id=op_id,
-        decision_id=decision_id,
-        account=account,
-        thread_id=thread_id,
-        to_addr=to_addr,
-        subject=subject,
-        body_hash=body_hash(body),
-        now=now,
-    )
-    if str(intent.get("state") or "") != "SEND_STARTED":
-        return {
-            "status": "reconciliation_required",
-            "operation_id": op_id,
-            "state": str(intent.get("state") or ""),
-            "gmail_id": str(intent.get("gmail_message_id") or ""),
-            "error": "outbound intent already recorded; review instead of resending",
-        }
+    # Serialize the read and claim. Commit before any network activity.
+    with transaction(conn):
+        if conn.execute("SELECT 1 FROM send_ledger WHERE decision_id=?", (decision_id,)).fetchone():
+            return {"status": "reconciliation_required", "operation_id": op_id,
+                    "state": "SENT_CONFIRMED", "gmail_id": "",
+                    "error": "decision already recorded in send ledger"}
+        existing = get_intent(conn, op_id)
+        if existing and existing.get("state") in BLOCKING_STATES:
+            state = str(existing.get("state") or "")
+            if state in ("SEND_STARTED", "SEND_UNKNOWN"):
+                mark_reconciliation_required(conn, op_id, None, now=now)
+            return {
+                "status": "reconciliation_required",
+                "operation_id": op_id,
+                "state": state,
+                "gmail_id": str(existing.get("gmail_message_id") or ""),
+                "error": "outbound intent already recorded; review instead of resending",
+            }
+        prior = prior_attempt(conn, account, thread_id, to_addr, decision_id)
+        if prior:
+            return {"status": "reconciliation_required", "operation_id": prior[0],
+                    "state": "RECONCILIATION_REQUIRED", "gmail_id": "",
+                    "error": "prior attempt requires review"}
+        intent = begin_intent(
+            conn,
+            operation_id=op_id,
+            decision_id=decision_id,
+            account=account,
+            thread_id=thread_id,
+            to_addr=to_addr,
+            subject=subject,
+            body_hash=body_hash(body),
+            now=now,
+        )
+        if str(intent.get("state") or "") != "SEND_STARTED":
+            return {
+                "status": "reconciliation_required",
+                "operation_id": op_id,
+                "state": str(intent.get("state") or ""),
+                "gmail_id": str(intent.get("gmail_message_id") or ""),
+                "error": "outbound intent already recorded; review instead of resending",
+            }
+    if (cfg is None or not account or account.lower() != cfg.account_email.lower()
+            or not send_enabled(conn, cfg)):
+        mark_intent_failed(conn, op_id, "send disabled", now=now)
+        return {"status": "no_channel", "operation_id": op_id,
+                "state": "FAILED", "gmail_id": "", "error": "send disabled"}
     if gmail is None:
         mark_intent_failed(conn, op_id, "no Gmail channel available", now=now)
         return {
@@ -241,6 +279,17 @@ def guarded_send(
             references=references,
             attachments=attachments,
         )
+    except PermissionError as exc:
+        # The channel refused before any provider call (guard disabled): nothing
+        # was sent, so this is a deterministic, retryable failure.
+        mark_intent_failed(conn, op_id, str(exc), now=now)
+        return {
+            "status": "no_channel",
+            "operation_id": op_id,
+            "state": "FAILED",
+            "gmail_id": "",
+            "error": str(exc),
+        }
     except Exception as exc:                                        # noqa: BLE001
         # The provider may have accepted the message before failing. The
         # intent stays ambiguous and is never retried automatically.
@@ -252,7 +301,13 @@ def guarded_send(
             "gmail_id": "",
             "error": str(exc),
         }
-    gmail_id = str((resp or {}).get("id", "") or "")
+    gmail_id = resp.get("id") if isinstance(resp, dict) else None
+    if not isinstance(gmail_id, str) or not gmail_id.strip():
+        error = "provider returned no stable message ID"
+        mark_intent_unknown(conn, op_id, error, now=now)
+        return {"status": "send_unknown", "operation_id": op_id,
+                "state": "SEND_UNKNOWN", "gmail_id": "", "error": error}
+    gmail_id = gmail_id.strip()
     complete_intent(conn, op_id, gmail_id, now=now)
     return {
         "status": "sent",
