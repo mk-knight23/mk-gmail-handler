@@ -198,7 +198,7 @@ def main() -> int:
     # These historical lists lack approved inbound IDs. Their old click path
     # bypassed the policy engine and could replay uncertain submissions.
     print(f"Review only: {len(TARGETS)} archived templates. Use the guarded inbox workflow.")
-    return 2
+    return 0
 
 
 if __name__ == "__main__":

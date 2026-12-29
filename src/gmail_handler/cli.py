@@ -390,6 +390,14 @@ def cmd_reconcile(args) -> int:
     return 0
 
 
+def cmd_confirm_sent(args) -> int:
+    """Resolve an ambiguous send from operator-read Sent-folder evidence (no sending)."""
+    cfg, conn = _ctx(args)
+    res = reconcile.confirm_sent(conn, args.operation_id, args.gmail_message_id)
+    jprint(res)
+    return 0 if res.get("ok") else 2
+
+
 def cmd_followups(args) -> int:
     cfg, conn = _ctx(args)
     proc, kb, gmail, cal = build_components(cfg, conn)
@@ -511,6 +519,12 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--sent-json", help="optional JSON snapshot of Sent-folder observations")
     sp.add_argument("--out", help="optional path to write the JSON report")
     sp.set_defaults(func=cmd_reconcile)
+
+    sp = sub.add_parser("confirm-sent",
+                        help="resolve an ambiguous send with an operator-read Sent message id")
+    sp.add_argument("--operation-id", required=True, help="send_intents.operation_id (see `mkgh reconcile`)")
+    sp.add_argument("--gmail-message-id", required=True, help="message id read from Gmail Sent")
+    sp.set_defaults(func=cmd_confirm_sent)
 
     sp = sub.add_parser("followups", help="show or create follow-ups")
     sp.add_argument("--create", action="store_true")

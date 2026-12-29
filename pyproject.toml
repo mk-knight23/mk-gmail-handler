@@ -4,11 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mk-gmail-handler"
-version = "1.0.1"
+version = "1.0.2"
 description = "MK Gmail Handler — recruitment communication automation agent"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Kazi Musharraf" }]
+# `requirements.txt` mirrors this list plus the "google" extra below (Gmail API channel);
+# the browser transport only needs PyYAML + playwright.
 dependencies = [
     "PyYAML>=6.0",
     "playwright>=1.40",

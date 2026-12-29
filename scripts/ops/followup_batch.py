@@ -79,7 +79,7 @@ My updated profile and resume are at https://mkazi.live/ — happy to send the r
 
 def main() -> int:
     print(f"Review only: {len(TARGETS)} archived follow-ups. Use the guarded inbox workflow.")
-    return 2
+    return 0
 
 
 if __name__ == "__main__":

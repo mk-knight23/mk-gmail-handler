@@ -64,7 +64,6 @@ class BrowserMailer:
         self.verbose = verbose
         self._pw = None
         self._page = None
-        self.sent_count = 0
 
     # ------------------------------------------------------------------ setup
     def __enter__(self):
@@ -121,44 +120,6 @@ class BrowserMailer:
         if self.verbose:
             print(*a)
 
-    def _capture_thread_id(self) -> str | None:
-        """Best-effort read of the Gmail thread id from the current page.
-
-        Never raises: id capture must not affect the send result. Tries the
-        URL first, then the opened row's data attributes.
-        """
-        try:
-            page = self._page
-            if page is None:
-                return None
-            try:
-                tid = extract_thread_id(page.url)
-                if tid:
-                    return tid
-            except Exception:
-                pass
-            try:
-                raw = page.evaluate("""() => {
-                  const el = document.querySelector('tr.zA.btb') || document.querySelector('tr.zA');
-                  if (!el) return '';
-                  return el.getAttribute('data-legacy-thread-id')
-                      || el.getAttribute('data-thread-id')
-                      || el.getAttribute('data-legacy-last-message-id')
-                      || '';
-                }""")
-                if raw:
-                    s = str(raw).strip()
-                    if s.startswith("#thread-f:"):
-                        s = s[len("#thread-f:"):]
-                    if s:
-                        return s
-            except Exception:
-                pass
-        except Exception:
-            pass
-        return None
-
-    # ------------------------------------------------------------------ open
     def _open_message(self, from_email: str, subject_hint: str) -> bool:
         q = f"from:{from_email}"
         self._page.goto(f"https://mail.google.com/mail/u/0/#search/{quote(q)}",
@@ -292,5 +253,4 @@ class BrowserMailer:
             detail = "click interrupted, provider outcome unknown"
         else:
             detail = "send clicked, verify provider ID in Sent"
-        self.sent_count += 1
         return SendResult(False, "send_unknown", from_email, subject, detail, dispatched=True)

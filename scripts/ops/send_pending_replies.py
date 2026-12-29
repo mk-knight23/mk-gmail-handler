@@ -130,7 +130,7 @@ def main() -> int:
     # Archived template list without approved inbound decision IDs: the old click
     # path bypassed every hold and could replay uncertain sends.
     print(f"Review only: {len(REPLIES)} archived replies. Use the guarded inbox workflow.")
-    return 2
+    return 0
 
 
 if __name__ == "__main__":

@@ -11,5 +11,5 @@ Critical points (full detail in AGENTS.md):
 - Never kill/restart the shared Chrome on 127.0.0.1:9222.
 - Run `.venv/bin/python -m pytest -q` and `bash scripts/security_check.sh`
   before committing; all tests must stay green.
-- One authoritative version: root `VERSION` (currently `1.0.1`); bump per
+- One authoritative version: root `VERSION` (currently `1.0.2`); bump per
   `docs/RELEASE_PROCESS.md`.

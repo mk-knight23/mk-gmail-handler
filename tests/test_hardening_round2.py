@@ -348,3 +348,50 @@ def test_simultaneous_claims_send_at_most_once(cfg, conn):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(compete, range(2))) == ["reconciliation_required", "sent"]
     provider.send.assert_called_once()
+
+
+def test_confirm_sent_resolves_ambiguous_intent(conn, cfg):
+    """Operator-confirmed Sent evidence closes SEND_UNKNOWN and writes the ledger row."""
+    from gmail_handler import reconcile
+
+    conn.execute(
+        """INSERT INTO decisions (idempotency_key, message_id, thread_id, category, action,
+               confidence, reasons, subject, body, status, created_at, updated_at)
+           VALUES ('k-confirm','m','t','interview_invitation','send',0.9,'[]','Sub','Body',
+                   'sending',1.0,1.0)""")
+    did = conn.execute("SELECT id FROM decisions WHERE idempotency_key='k-confirm'").fetchone()["id"]
+    reconcile.begin_intent(conn, operation_id="op-confirm", decision_id=did,
+                           account="me@example.com", thread_id="t", to_addr="r@acme.com",
+                           subject="Sub", body_hash="h")
+    reconcile.mark_intent_unknown(conn, "op-confirm", "clicked, no id")
+
+    res = reconcile.confirm_sent(conn, "op-confirm", "18f3a9c2d1b4e5f6")
+    assert res["ok"] and res["state"] == "SENT_CONFIRMED" and res["ledger_written"]
+    assert conn.execute("SELECT state FROM send_intents WHERE operation_id='op-confirm'"
+                        ).fetchone()["state"] == "SENT_CONFIRMED"
+    assert conn.execute("SELECT status FROM decisions WHERE id=?", (did,)).fetchone()["status"] == "sent"
+    led = conn.execute("SELECT * FROM send_ledger WHERE decision_id=?", (did,)).fetchone()
+    assert led["gmail_message_id"] == "18f3a9c2d1b4e5f6" and led["to_addr"] == "r@acme.com"
+    states = [r[0] for r in conn.execute(
+        "SELECT state FROM send_intent_history WHERE operation_id='op-confirm' ORDER BY id")]
+    assert states[0] == "SEND_STARTED" and states[-1] == "SENT_CONFIRMED"
+    audit = conn.execute("SELECT action FROM audit_log WHERE target='op-confirm'").fetchone()
+    assert audit["action"] == "intent_confirmed_sent"
+    # already resolved -> refused; malformed id -> refused; unknown op -> refused
+    assert reconcile.confirm_sent(conn, "op-confirm", "18f3a9c2d1b4e5f6")["ok"] is False
+    assert reconcile.confirm_sent(conn, "op-confirm", "bad id!")["ok"] is False
+    assert reconcile.confirm_sent(conn, "nope", "18f3a9c2d1b4e5f6")["ok"] is False
+    # the report surfaces the history row count
+    rep = reconcile.report_from_db(conn, account=cfg.account_email)
+    assert rep["intent_history_rows"] >= 2
+
+
+def test_confirm_sent_refuses_failed_intent(conn):
+    from gmail_handler import reconcile
+
+    reconcile.begin_intent(conn, operation_id="op-fail", decision_id=1, account="me@example.com",
+                           thread_id="t", to_addr="r@acme.com", subject="s", body_hash="h")
+    reconcile.mark_intent_failed(conn, "op-fail", "no channel")
+    res = reconcile.confirm_sent(conn, "op-fail", "18f3a9c2d1b4e5f6")
+    assert res["ok"] is False and "FAILED" in res["error"]
+

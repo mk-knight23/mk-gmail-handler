@@ -4,6 +4,32 @@ All notable changes to **MK Gmail Handler**.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning follows
 [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
 
+## [1.0.2] — 2026-12-30 — ambiguous-send resolution, docs and cleanup
+
+Follow-up to 1.0.1. No live sends; STOP and pause stayed in force.
+
+### Added
+- **`mkgh confirm-sent --operation-id … --gmail-message-id …`** (`reconcile.confirm_sent`): the
+  missing manual resolution path for `SEND_UNKNOWN`. It refuses non-ambiguous intents and
+  malformed ids, moves the intent to `SENT_CONFIRMED`, marks the decision `sent`, inserts the
+  `send_ledger` row when absent (so cooldown/dedup see the send) and writes an `audit_log`
+  entry. The append-only history trail picks it up through the existing triggers.
+- `reconcile report_from_db` now reports `intent_history_rows`.
+
+### Changed
+- `docs/OPERATIONS.md`: "Send queued replies" now points at the guarded workflow and marks
+  `send_pending_replies.py` as disabled; new "Resolving an ambiguous send" runbook; Chrome
+  launch path corrected to `~/.mk-autoapply-live`.
+- Disabled archive scripts (`send_pending_replies`, `courtesy_batch`, `followup_batch`) exit
+  `0` (intentional no-op) instead of `2`, so a disabled cron does not look like a failure.
+- Removed dead `BrowserMailer._capture_thread_id` and the unused `sent_count` counter
+  (`extract_thread_id` stays — it is covered by tests).
+- `pyproject.toml` notes that `requirements.txt` mirrors the dependencies plus the `google` extra.
+
+### Tests
+- 282 passed, 0 skipped (`test_confirm_sent_resolves_ambiguous_intent`,
+  `test_confirm_sent_refuses_failed_intent`).
+
 ## [1.0.1] — 2026-12-30 — CI parity, fail-closed sending, append-only send history
 
 Recovery release. No live sends, no campaign activation.

@@ -16,6 +16,8 @@ FAILED, RECONCILIATION_REQUIRED, CANCELLED.
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import time
 from typing import Any
 
@@ -491,9 +493,71 @@ def report_from_db(
             "SELECT * FROM send_intents ORDER BY created_at, operation_id"
         ).fetchall()
     ]
-    return reconcile(
-        ledger, sent_rows or [], account=account, intents=intents, now=now
-    )
+    report = reconcile(ledger, sent_rows or [], account=account, intents=intents, now=now)
+    try:
+        report["intent_history_rows"] = conn.execute(
+            "SELECT COUNT(*) c FROM send_intent_history").fetchone()["c"]
+    except Exception:  # noqa: BLE001 - history table absent on a pre-upgrade schema
+        report["intent_history_rows"] = None
+    return report
+
+
+_GMAIL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+
+
+def confirm_sent(
+    conn,
+    operation_id: str,
+    gmail_message_id: str,
+    *,
+    actor: str = "operator",
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Operator-confirmed resolution of an ambiguous send. Never sends anything.
+
+    Records a provider message id the operator read from Gmail's Sent folder:
+    moves the intent to SENT_CONFIRMED, marks the decision sent, and writes the
+    send_ledger row that was missing (the cooldown/dedupe source of truth).
+    Refuses intents that are not ambiguous and ids that are not message-id shaped.
+    """
+    now = time.time() if now is None else now
+    gid = str(gmail_message_id or "").strip()
+    if not _GMAIL_ID_RE.match(gid):
+        return {"ok": False,
+                "error": "gmail_message_id must be a message id (6-64 chars, [A-Za-z0-9_-])"}
+    intent = get_intent(conn, operation_id)
+    if intent is None:
+        return {"ok": False, "error": f"unknown operation_id: {operation_id}"}
+    state = str(intent.get("state") or "")
+    if state not in ("SEND_UNKNOWN", "RECONCILIATION_REQUIRED", "SEND_STARTED"):
+        return {"ok": False, "state": state,
+                "error": f"intent is {state}; only ambiguous intents can be confirmed"}
+    decision_id = intent.get("decision_id")
+    ledger_written = False
+    with transaction(conn):
+        complete_intent(conn, operation_id, gid, now=now)
+        if decision_id is not None:
+            conn.execute("UPDATE decisions SET status='sent', updated_at=? WHERE id=?",
+                         (now, decision_id))
+            exists = conn.execute("SELECT 1 FROM send_ledger WHERE decision_id=?",
+                                  (decision_id,)).fetchone()
+            if not exists:
+                conn.execute(
+                    """INSERT INTO send_ledger
+                       (decision_id, sent_at, to_addr, thread_id, gmail_message_id,
+                        subject, body_hash)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (decision_id, now, intent.get("to_addr") or "", intent.get("thread_id") or "",
+                     gid, intent.get("subject") or "", intent.get("body_hash") or ""),
+                )
+                ledger_written = True
+        conn.execute(
+            "INSERT INTO audit_log(ts,actor,action,target,detail) VALUES(?,?,?,?,?)",
+            (now, actor, "intent_confirmed_sent", operation_id,
+             json.dumps({"gmail_message_id": gid, "ledger_written": ledger_written})),
+        )
+    return {"ok": True, "operation_id": operation_id, "state": "SENT_CONFIRMED",
+            "gmail_id": gid, "ledger_written": ledger_written, "decision_id": decision_id}
 
 
 def normalize_sent_observations(raw) -> list[dict[str, Any]]:

@@ -1,6 +1,6 @@
 # MK Gmail Handler
 
-**v1.0.1 — AI-Powered Recruitment Communication** · Autonomous recruitment communication agent for `teachdeepseek@gmail.com`.
+**v1.0.2 — AI-Powered Recruitment Communication** · Autonomous recruitment communication agent for `teachdeepseek@gmail.com`.
 
 MK Gmail Handler owns everything that happens *after* you apply: it watches
 Gmail continuously, sorts every message into the right place, understands what

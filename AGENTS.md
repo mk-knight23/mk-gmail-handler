@@ -38,4 +38,4 @@ bash scripts/ops/publish_site.sh                      # rebuild + push (Pages)
 ## Style
 
 - Commit with a short imperative subject. Pre-commit runs the security check.
-- Version bumps only per release — see `docs/RELEASE_PROCESS.md` (current `VERSION` = 1.0.1).
+- Version bumps only per release — see `docs/RELEASE_PROCESS.md` (current `VERSION` = 1.0.2).
