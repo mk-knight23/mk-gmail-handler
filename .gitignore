@@ -39,3 +39,9 @@ knowledge/resumes/
 
 # local backups (private)
 backups/
+
+# Privacy & candidate state exclusions
+*.pdf
+authorization.json
+browser_data/
+*.sqlite*
