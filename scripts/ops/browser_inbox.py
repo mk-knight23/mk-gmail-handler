@@ -21,6 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "data" / "inbox_snapshot.json"
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from gmail_handler.google.browser_mail import cdp_url  # noqa: E402
 
 # Text Gmail (or an edge WAF) shows when it throttles or blocks a scraper.
 INTERSTITIAL_PHRASES = (
@@ -101,10 +105,13 @@ COUNT_JS = """
 
 def scrape(max_rows: int = 100, max_pages: int = 40,
            url: str = "https://mail.google.com/mail/u/0/#inbox",
-           force_new: bool = False) -> dict:
+           force_new: bool = False,
+           cdp_port: int | str | None = None,
+           cfg=None) -> dict:
     from playwright.sync_api import sync_playwright
+    endpoint = cdp_url(cdp_port=cdp_port, cfg=cfg)
     p = sync_playwright().start()
-    browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+    browser = p.chromium.connect_over_cdp(endpoint)
     ctx = browser.contexts[0]
 
     page = None
@@ -253,17 +260,37 @@ def scrape(max_rows: int = 100, max_pages: int = 40,
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--max", type=int, default=100)
     ap.add_argument("--pages", type=int, default=40)
     ap.add_argument("--url", default="https://mail.google.com/mail/u/0/#inbox")
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
-    args = ap.parse_args()
+    ap.add_argument(
+        "--cdp-port",
+        type=int,
+        default=None,
+        help="Chrome DevTools Protocol port (or set MK_CDP_PORT; default 9222)",
+    )
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+
+    cfg = None
+    if args.cdp_port is None and not os.environ.get("MK_CDP_PORT", "").strip():
+        if os.environ.get("MK_HANDLER_CONFIG") or (ROOT / "config.yaml").exists():
+            try:
+                from gmail_handler.config import load_config
+                cfg = load_config()
+            except Exception:
+                cfg = None
 
     result = scrape(max_rows=args.max, max_pages=args.pages, url=args.url,
-                    force_new=args.fresh)
+                    force_new=args.fresh, cdp_port=args.cdp_port, cfg=cfg)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False))

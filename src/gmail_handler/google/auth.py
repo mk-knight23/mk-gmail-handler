@@ -32,7 +32,32 @@ SCOPES = [
     "https://www.googleapis.com/auth/calendar.events",
 ]
 
+READONLY_SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+]
+
 DEFAULT_REDIRECT = "http://localhost:1"
+_TRUTHY = {"1", "true", "yes", "on"}
+
+
+def resolve_scopes(
+    readonly: bool | None = None,
+    scopes: list[str] | tuple[str, ...] | None = None,
+) -> list[str]:
+    """Resolve OAuth scopes for ``GoogleAuth``.
+
+    Explicit ``scopes`` takes precedence. Otherwise ``readonly=True`` (or
+    ``MK_GMAIL_READONLY`` truthy when ``readonly is None``) selects
+    ``READONLY_SCOPES``; default remains ``SCOPES`` for outbound workflows.
+    """
+    if scopes is not None:
+        return list(scopes)
+    if readonly is None:
+        env_val = os.environ.get("MK_GMAIL_READONLY", "").strip().lower()
+        is_readonly = env_val in _TRUTHY
+    else:
+        is_readonly = bool(readonly)
+    return list(READONLY_SCOPES if is_readonly else SCOPES)
 
 
 class AuthError(RuntimeError):
@@ -49,10 +74,14 @@ def _pkce_pair() -> tuple[str, str]:
 
 class GoogleAuth:
     def __init__(self, client_secret_path: Path, token_path: Path,
-                 pending_path: Path):
+                 pending_path: Path, readonly: bool | None = None,
+                 scopes: list[str] | tuple[str, ...] | None = None,
+                 candidate_id: str | None = None):
         self.client_secret_path = Path(client_secret_path)
         self.pending_path = Path(pending_path)
-        self.store = TokenStore(Path(token_path))
+        self.scopes = resolve_scopes(readonly=readonly, scopes=scopes)
+        self.readonly = self.scopes == READONLY_SCOPES
+        self.store = TokenStore(Path(token_path), candidate_id=candidate_id)
 
     # ------------------------------------------------------------------ setup
     def has_client_secret(self) -> bool:
@@ -70,7 +99,7 @@ class GoogleAuth:
                 "Provide one with `mk_gmail_handler.py authorize --client-secret PATH`."
             )
         flow = Flow.from_client_secrets_file(
-            str(self.client_secret_path), scopes=SCOPES, redirect_uri=redirect_uri
+            str(self.client_secret_path), scopes=self.scopes, redirect_uri=redirect_uri
         )
         verifier, challenge = _pkce_pair()
         kwargs = dict(
@@ -89,6 +118,7 @@ class GoogleAuth:
             "state": state,
             "code_verifier": verifier,
             "redirect_uri": redirect_uri,
+            "scopes": list(self.scopes),
         }))
         os.chmod(self.pending_path, 0o600)
         return url
@@ -109,7 +139,7 @@ class GoogleAuth:
             code = qs["code"][0]
 
         flow = Flow.from_client_secrets_file(
-            str(self.client_secret_path), scopes=SCOPES, redirect_uri=redirect_uri
+            str(self.client_secret_path), scopes=self.scopes, redirect_uri=redirect_uri
         )
         try:
             flow.fetch_token(code=code, code_verifier=pending.get("code_verifier"))
@@ -123,7 +153,7 @@ class GoogleAuth:
             "token_uri": creds.token_uri,
             "client_id": creds.client_id,
             "client_secret": creds.client_secret,
-            "scopes": list(creds.scopes or SCOPES),
+            "scopes": list(creds.scopes or self.scopes),
         }
         if not payload.get("refresh_token"):
             raise AuthError(
@@ -139,7 +169,7 @@ class GoogleAuth:
         payload = self.store.load()
         if not payload:
             raise AuthError("Not authenticated. Run `mk_gmail_handler.py authorize`.")
-        creds = Credentials.from_authorized_user_info(payload, SCOPES)
+        creds = Credentials.from_authorized_user_info(payload, self.scopes)
         if refresh and (not creds.valid or not creds.token):
             if not creds.refresh_token:
                 raise AuthError("No refresh token; re-run `mk_gmail_handler.py authorize`.")
@@ -156,11 +186,13 @@ class GoogleAuth:
         except Exception as exc:               # noqa: BLE001
             return {"authenticated": False, "reason": str(exc)}
         scopes = payload.get("scopes") or []
-        missing = [s for s in SCOPES if s not in scopes]
+        missing = [s for s in self.scopes if s not in scopes]
         return {
             "authenticated": True,
             "storage": self.store.backend,
             "scopes": scopes,
+            "required_scopes": list(self.scopes),
+            "readonly": self.readonly,
             "missing_scopes": missing,
             "has_refresh_token": bool(payload.get("refresh_token")),
         }

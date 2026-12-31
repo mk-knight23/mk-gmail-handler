@@ -24,6 +24,38 @@ BODY_SEL = 'div[aria-label="Message Body"]'
 SEND_SEL = "div.T-I.aoO"
 SUBJ_SEL = "h2.hP"
 ROW_SEL = "tr.zA"
+DEFAULT_CDP_PORT = 9222
+
+
+def resolve_cdp_port(cdp_port: int | str | None = None, cfg=None) -> int:
+    """Resolve the Chrome DevTools Protocol port.
+
+    Precedence: explicit ``cdp_port`` > ``MK_CDP_PORT`` env var >
+    ``cfg`` (``browser.cdp_port`` or ``cdp_port``) > ``9222``.
+    """
+    raw = cdp_port
+    if raw is None or raw == "":
+        env_val = os.environ.get("MK_CDP_PORT", "").strip()
+        if env_val:
+            raw = env_val
+    if (raw is None or raw == "") and cfg is not None:
+        raw = cfg.get("browser.cdp_port")
+        if raw is None:
+            raw = cfg.get("cdp_port")
+    if raw is None or raw == "":
+        return DEFAULT_CDP_PORT
+    try:
+        port = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid CDP port: {raw!r}") from exc
+    if not (1 <= port <= 65535):
+        raise ValueError(f"CDP port out of range (1-65535): {port}")
+    return port
+
+
+def cdp_url(cdp_port: int | str | None = None, cfg=None) -> str:
+    """Return the local CDP endpoint URL for the resolved port."""
+    return f"http://127.0.0.1:{resolve_cdp_port(cdp_port=cdp_port, cfg=cfg)}"
 
 # Gmail thread URLs look like:
 #   https://mail.google.com/mail/u/0/#inbox/FMfcgzGxRx...
@@ -60,16 +92,20 @@ class SendResult:
 
 
 class BrowserMailer:
-    def __init__(self, headless: bool = True, verbose: bool = False):
+    def __init__(self, headless: bool = True, verbose: bool = False,
+                 cdp_port: int | str | None = None, cfg=None):
         self.verbose = verbose
+        self.cdp_port = cdp_port
+        self.cfg = cfg
         self._pw = None
         self._page = None
 
     # ------------------------------------------------------------------ setup
     def __enter__(self):
         from playwright.sync_api import sync_playwright
+        endpoint = cdp_url(cdp_port=self.cdp_port, cfg=self.cfg)
         self._pw = sync_playwright().start()
-        browser = self._pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        browser = self._pw.chromium.connect_over_cdp(endpoint)
         ctx = browser.contexts[0]
         self._page = ctx.new_page()
         self._dismiss_banners()
