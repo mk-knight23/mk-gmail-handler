@@ -8,7 +8,7 @@ help:
 	@echo "make test       173 tests (no network, no real email)"
 	@echo "make simulate   full offline dry run"
 	@echo "make dry        hourly scan, plan only"
-	@echo "make dashboard  serve http://127.0.0.1:8787"
+	@echo "make dashboard  serve http://127.0.0.1:8797"
 	@echo "make sweep      full inbox sweep"
 	@echo "make replies    send queued replies"
 	@echo "make resumes    rebuild ATS text + manifest"

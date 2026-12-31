@@ -1,6 +1,6 @@
 # MK Gmail Handler
 
-**v1.0.2 — AI-Powered Recruitment Communication** · Autonomous recruitment communication agent for `teachdeepseek@gmail.com`.
+**v1.0.68 — Recruitment communication and aggregate reporting**
 
 MK Gmail Handler owns everything that happens *after* you apply: it watches
 Gmail continuously, sorts every message into the right place, understands what
@@ -64,13 +64,15 @@ Start at **[docs/README.md](docs/README.md)** — it indexes everything:
 
 `make help` lists the one-word commands.
 
+For a fresh checkout, copy `config.example.yaml` to `config.yaml` and configure private paths locally. Keep automation paused.
+
 ## Links
 
 | What | Where |
 |---|---|
 | Product repo | https://github.com/mk-knight23/mk-gmail-handler |
 | Public report site | https://mk-knight23.github.io/mk-gmail-handler/ (GitHub Pages, same repo, `docs/`) |
-| Live dashboard (tunnel) | `./scripts/launchd.sh status` prints the current URL |
+| Private dashboard | Loopback only on port 8797, token required |
 | Companion product — MK AutoApply | `/Users/mkazi/mk-autoapply` (source of the application ledger) |
 
 ## Knowledge base (shared with MK AutoApply)
@@ -101,7 +103,7 @@ that copy changes. The application ledger (`applications.csv`, 6.8 MB) is
 | Duplicate prevention / idempotence | proven (second pass produces 0 outputs) |
 | Gmail transport | **browser automation over CDP** (API unauthenticated) |
 | Google Calendar | implemented, not yet exercised |
-| Dashboard | working, localhost:8787 |
+| Dashboard | working, localhost:8797 |
 | launchd deployment | installed (hourly job + dashboard) |
 | Test suite | **192 passing** |
 
@@ -118,7 +120,7 @@ cd /Users/mkazi/mk-gmail-handler
 ./.venv/bin/python mk_gmail_handler.py simulate    # full offline run
 ./.venv/bin/python mk_gmail_handler.py test        # 173 tests
 ./.venv/bin/python mk_gmail_handler.py run --once  # one inbox scan
-./.venv/bin/python mk_gmail_handler.py dashboard   # http://127.0.0.1:8787
+./.venv/bin/python mk_gmail_handler.py dashboard   # http://127.0.0.1:8797
 ```
 
 Operational scripts:
@@ -167,9 +169,9 @@ The account is signed in inside the AutoApply Chrome profile, but the OAuth
 *client* is gone. To restore the API path:
 
 1. Open <https://console.cloud.google.com/apis/credentials> (as
-   teachdeepseek@gmail.com) and accept the Cloud Terms of Service if prompted.
+   the authorized mailbox) and accept the Cloud Terms of Service if prompted.
 2. Create a project, enable **Gmail API** and **Google Calendar API**.
-3. **OAuth consent screen** → External → add `teachdeepseek@gmail.com` as a test user.
+3. **OAuth consent screen** → External → add `the authorized mailbox` as a test user.
 4. **Credentials → Create credentials → OAuth client ID → Desktop app → Download JSON.**
 5. `./.venv/bin/python mk_gmail_handler.py authorize --client-secret <file>`
 

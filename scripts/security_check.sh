@@ -8,7 +8,7 @@ fail=0
 say() { printf '%-46s %s\n' "$1" "$2"; }
 
 # 1. no secret-like filenames tracked
-bad=$(git ls-files 2>/dev/null | grep -E '(^|/)(google_client_secret\.json|\.env(\..*)?|.*\.pem|.*\.key|.*token.*\.json)$' | grep -v 'tokenstore.py' || true)
+bad=$(git ls-files 2>/dev/null | grep -E '(^|/)(config\.yaml|google_client_secret\.json|\.env(\..*)?|.*\.pem|.*\.key|.*token.*\.json)$' | grep -v 'tokenstore.py' || true)
 if [ -n "$bad" ]; then say "secret-like files tracked" "FAIL: $bad"; fail=1; else say "secret-like files tracked" "ok"; fi
 
 # 2. secret content patterns in tracked files
@@ -21,7 +21,7 @@ hist=$(git log --all --name-only --pretty=format: 2>/dev/null | grep -c 'google_
 if [ "${hist:-0}" != "0" ]; then say "secret file in git history" "FAIL ($hist)"; fail=1; else say "secret file in git history" "ok"; fi
 
 # 4. .gitignore covers sensitive paths
-for p in data/ logs/ google_client_secret.json .env; do
+for p in config.yaml data/ logs/ google_client_secret.json .env; do
   if git check-ignore -q "$p" 2>/dev/null; then :; else say ".gitignore covers $p" "FAIL"; fail=1; fi
 done
 if [ "$fail" = "0" ]; then say ".gitignore coverage" "ok"; fi

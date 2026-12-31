@@ -45,3 +45,6 @@ backups/
 authorization.json
 browser_data/
 *.sqlite*
+
+# Operator-specific configuration
+/config.yaml

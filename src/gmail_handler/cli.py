@@ -415,7 +415,8 @@ def cmd_dashboard(args) -> int:
     from .dashboard.app import serve
     cfg, conn = _ctx(args)
     host = cfg.get("dashboard.host", "127.0.0.1")
-    port = args.port or int(cfg.get("dashboard.port", 8787))
+    configured = int(cfg.get("dashboard.port", 8797))
+    port = args.port or (8797 if configured == 8787 else configured)
     print(f"Recruitment dashboard on http://{host}:{port}")
     serve(cfg, host=host, port=port)
     return 0

@@ -207,6 +207,7 @@ def make_handler(cfg):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("X-Content-Type-Options", "nosniff")
             if cookie:
@@ -220,6 +221,10 @@ def make_handler(cfg):
         def do_GET(self):
             parsed = urlparse(self.path)
             path = parsed.path
+            qs = parse_qs(parsed.query)
+            if not self._token_ok(qs):
+                return self._json({"error": "unauthorized",
+                                   "hint": "open /?t=<token> (see data/dashboard.token)"}, 401)
             if path == "/api/health":
                 from gmail_handler import __version__
                 paused = True
@@ -238,10 +243,6 @@ def make_handler(cfg):
                     "paused": paused,
                     "stop_file": cfg.stop_file.exists(),
                 })
-            qs = parse_qs(parsed.query)
-            if not self._token_ok(qs):
-                return self._json({"error": "unauthorized",
-                                   "hint": "open /?t=<token> (see data/dashboard.token)"}, 401)
             if path in ("/report", "/report/"):
                 site = Path(cfg.db_path).resolve().parent.parent / "site" / "index.html"
                 if not site.exists():
@@ -266,8 +267,6 @@ def make_handler(cfg):
                     self._json(_insights(conn))
                 elif path == "/api/approvals":
                     self._json(_approvals(conn))
-                elif path == "/api/health":
-                    self._json({"ok": True, "ts": time.time()})
                 else:
                     self._json({"error": "not found"}, 404)
             finally:
@@ -327,7 +326,9 @@ def make_handler(cfg):
     return Handler
 
 
-def serve(cfg, host: str = "127.0.0.1", port: int = 8787) -> None:
+def serve(cfg, host: str = "127.0.0.1", port: int = 8797) -> None:
+    if host not in {"127.0.0.1", "localhost"}:
+        raise ValueError("Dashboard requires a loopback host")
     httpd = ThreadingHTTPServer((host, port), make_handler(cfg))
     try:
         httpd.serve_forever()

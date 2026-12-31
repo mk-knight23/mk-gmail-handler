@@ -142,8 +142,13 @@ def test_dashboard_auth_csrf_and_health(conn, cfg):
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     try:
-        # /api/health returns minimal non-sensitive status.
-        with urlopen(f"http://127.0.0.1:{port}/api/health") as resp:
+        health_url = f"http://127.0.0.1:{port}/api/health"
+        try:
+            urlopen(health_url)
+            raise AssertionError("expected auth on health")
+        except HTTPError as exc:
+            assert exc.code == 401
+        with urlopen(Request(health_url, headers={"X-Dashboard-Token": tok})) as resp:
             health = json.loads(resp.read())
             assert health["ok"] is True
             assert "paused" in health and "stop_file" in health
@@ -201,4 +206,7 @@ def test_build_site_redacts_subjects_and_escapes_script_tags(conn, cfg, tmp_path
     html = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert "Secret Co" not in html
     assert "<script>alert(1)</script>" not in html
-    assert "[redacted]" in html
+    assert "[redacted]" not in html
+    assert "a@b.com" not in html and "<script" not in html
+    assert "Interview invitations or scheduling</dt><dd>1</dd>" in html
+    assert html == (tmp_path / "docs" / "index.html").read_text()

@@ -4,6 +4,12 @@ All notable changes to **MK Gmail Handler**.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning follows
 [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
 
+## 1.0.68 — 2026-12-31 (local release candidate)
+
+- Published output contains only aggregate counts from a read-only snapshot.
+- Dashboard health requires authentication. The loopback dashboard defaults to port 8797.
+- Operator config stays local. Fresh installations start with a copy of config.example.yaml.
+
 ## [1.0.2] — 2026-12-30 — ambiguous-send resolution, docs and cleanup
 
 Follow-up to 1.0.1. No live sends; STOP and pause stayed in force.

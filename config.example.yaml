@@ -93,7 +93,7 @@ calendar:
 
 dashboard:
   host: 127.0.0.1
-  port: 8787
+  port: 8797
 
 notifications:
   macos_banner: true

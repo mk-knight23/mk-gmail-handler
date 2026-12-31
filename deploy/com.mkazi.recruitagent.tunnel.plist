@@ -10,7 +10,7 @@
         <string>/opt/homebrew/bin/cloudflared</string>
         <string>tunnel</string>
         <string>--url</string>
-        <string>http://127.0.0.1:8787</string>
+        <string>http://127.0.0.1:8797</string>
         <string>--no-autoupdate</string>
     </array>
 

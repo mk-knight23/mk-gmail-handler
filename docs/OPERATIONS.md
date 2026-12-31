@@ -24,7 +24,7 @@ Shows: account, mode, paused/stop-file flags, OAuth status, ledger path, DB coun
 ## The hourly job
 
 `com.mkazi.recruitagent` → `scripts/ops/hourly_scan.py` every 3600 s, plus the
-dashboard `com.mkazi.recruitagent.dashboard` on `:8787`.
+dashboard `com.mkazi.recruitagent.dashboard` on `:8797`.
 
 ```bash
 ./scripts/launchd.sh status
@@ -111,16 +111,10 @@ blocked by design; use `mkgh reconcile --sent-json sent.json` for a bulk read-on
 
 ## Public website
 
-The dashboard at `http://127.0.0.1:8787` is exposed publicly through a
-cloudflared quick tunnel (launchd job `com.mkazi.recruitagent.tunnel`).
-
-```bash
-./scripts/launchd.sh status     # prints the current public URL
-tail -f logs/tunnel.log         # tunnel log
-```
-
-Quick-tunnel URLs change whenever the tunnel restarts. For a stable hostname
-attach a named tunnel to a Cloudflare account (needs `cloudflared login`).
+The operator dashboard is loopback-only on port 8797. The CLI remaps the
+legacy configured port 8787 to avoid the AutoApply service. Keep the tunnel
+disabled. Use the local token from data/dashboard.token with the
+X-Dashboard-Token header. Only generated aggregate HTML belongs on Pages.
 
 ### Local static report
 
