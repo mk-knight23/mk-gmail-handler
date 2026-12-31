@@ -28,6 +28,11 @@ def snapshot(conn):
             "Threads linked to an application": count("threads WHERE application_id IS NOT NULL"),
             "Imported application records": count("applications"),
         },
+        "Conversation funnel": {
+            "Threads with incoming mail": count("threads t WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.direction='in')"),
+            "Linked to an imported application": count("threads t WHERE t.application_id IS NOT NULL AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.direction='in')"),
+            "Linked and flagged for interview activity": count("threads t WHERE t.application_id IS NOT NULL AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=t.id AND m.direction='in' AND m.category IN ('interview_invitation','interview_scheduling'))"),
+        },
         "Inbound classifications": {
             "Application acknowledgements": count("messages WHERE direction='in' AND category='application_acknowledgement'"),
             "Recruiter interest or positive responses": count("messages WHERE direction='in' AND category IN ('recruiter_interest','positive_response')"),
@@ -47,12 +52,20 @@ def snapshot(conn):
 def render(groups, stamp):
     notes = [
         "Counts cover the local archive. Imported applications can include historical records.",
+        "Each step narrows the same set of conversations. A thread counts once per step, even when it contains several messages.",
         "Labels describe individual messages. An invitation or scheduling email does not establish a booked interview.",
         "A ledger entry or message ID alone cannot confirm delivery. Conflicting records require review.",
     ]
     sections = []
     for number, ((name, metrics), note) in enumerate(zip(groups.items(), notes, strict=True), 1):
         rows = "".join(f"<div><dt>{label}</dt><dd>{value:,}</dd></div>" for label, value in metrics.items())
+        if name == "Conversation funnel":
+            total = max(1, next(iter(metrics.values())))
+            rows = "".join(
+                f'<div class="step"><dt>{label}</dt><dd>{value:,}</dd>'
+                f'<span aria-hidden="true" style="width:{100 * value / total:.3f}%"></span></div>'
+                for label, value in metrics.items()
+            )
         sections.append(f'<section><header><small>0{number}</small><h2>{name}</h2><p>{note}</p></header><dl>{rows}</dl></section>')
     return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -69,10 +82,19 @@ h1{font-size:clamp(42px,6vw,72px);margin:52px 0 12px}h2{font-size:32px;margin:10
 p,footer{color:#465d57;margin:0}section{display:grid;grid-template-columns:2fr 3fr;gap:8%;padding:38px 0;border-top:1px solid #b8c4bd}
 main{margin-top:38px}dl,dd{margin:0}dl div{border-bottom:1px solid #d6dad1;padding:8px 0}dd{font:600 24px/1.35 system-ui;font-variant-numeric:tabular-nums}
 footer{border-top:2px solid;padding:24px 0 48px} @media(max-width:680px){section{display:block}dl{margin-top:16px}nav{font-size:14px}}
+nav{flex-wrap:wrap}nav b{margin-right:auto}a{color:#185a49;text-underline-offset:4px;font-weight:600}
+.step{position:relative;padding:12px 0 18px;margin-bottom:8px}.step span{height:6px;background:#25725d;position:absolute;bottom:0;left:0}
+.intro{max-width:68ch;font-size:18px;margin-top:24px}.flow p+p{margin-top:14px}strong{color:#172d28}
+@media(max-width:560px){nav b{flex-basis:100%}.flow header{margin-bottom:16px}nav{gap:12px}}
 </style></head><body>
-""" + f"""<nav><b>MK Gmail Handler</b><small>v{escape(__version__)}</small></nav>
+""" + f"""<nav><b>MK Gmail Handler</b><a href="https://mk-careers.vercel.app/">Careers</a><a href="https://mk-knight23.github.io/mk-autoapply/">MK AutoApply</a><small>v{escape(__version__)}</small></nav>
 <h1>Recruitment mail report</h1><p>Local snapshot generated {stamp} UTC</p>
-<main>{''.join(sections)}</main>
+<p class="intro">MK Gmail Handler helps candidates track recruiter conversations after they apply. It groups replies by thread, links them to job applications and flags messages that need attention.</p>
+<main><section class="flow"><header><small>MK Gmail Handler</small><h2>How it works</h2></header>
+<article><p><strong>Classify the inbox.</strong> The handler separates routine acknowledgements from requests, interview messages and rejections.</p>
+<p><strong>Find the application.</strong> It compares sender and company details with records imported from MK AutoApply. Uncertain matches need review.</p>
+<p><strong>Review replies.</strong> Policy checks guide drafting and escalation. A local send ledger keeps outbound records separate from evidence of delivery.</p></article></section>
+{''.join(sections)}</main>
 <footer>Aggregate counts only. The report excludes names, addresses, subjects and message content.</footer>
 </body></html>
 """
