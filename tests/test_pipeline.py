@@ -67,9 +67,10 @@ def test_03_interview_invitation_accepted_and_calendar_booked(
 # ------------------------------------------------------- 4. unavailable time
 def test_04_conflicting_time_never_accepted(conn, cfg, kb, fixtures, seeded_apps,
                                             busy_slot):
-    # The email proposes 15:00 on 16 Dec; make 14:00-16:00 busy.
-    busy = [(datetime(2026, 12, 16, 14, 0, tzinfo=IST),
-             datetime(2026, 12, 16, 16, 0, tzinfo=IST))]
+    # The email proposes 15:00 on 16 Dec (current year); make 14:00-16:00 busy.
+    yr = datetime.now(IST).year
+    busy = [(datetime(yr, 12, 16, 14, 0, tzinfo=IST),
+             datetime(yr, 12, 16, 16, 0, tzinfo=IST))]
     proc, gmail, cal, notif, msgs = build(
         conn, cfg, kb, fixtures, ["03_interview_invitation"], busy=busy)
     res = proc.process_message(msgs[0])
@@ -277,8 +278,9 @@ def test_17_restart_does_not_reprocess(conn, cfg, kb, fixtures, seeded_apps):
 # --------------------------------------------------- 18. overlapping interviews
 def test_18_overlapping_interviews_do_not_double_book(conn, cfg, kb, fixtures,
                                                       seeded_apps):
-    busy = [(datetime(2026, 12, 16, 14, 0, tzinfo=IST),
-             datetime(2026, 12, 16, 16, 0, tzinfo=IST))]
+    yr = datetime.now(IST).year
+    busy = [(datetime(yr, 12, 16, 14, 0, tzinfo=IST),
+             datetime(yr, 12, 16, 16, 0, tzinfo=IST))]
     proc, gmail, cal, notif, msgs = build(
         conn, cfg, kb, fixtures, ["03_interview_invitation"])
     cal.busy = busy

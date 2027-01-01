@@ -314,5 +314,6 @@ def all_fixtures():
 @pytest.fixture
 def busy_slot():
     tz = ZoneInfo("Asia/Kolkata")
-    return (datetime(2026, 12, 16, 14, 0, tzinfo=tz),
-            datetime(2026, 12, 16, 15, 0, tzinfo=tz))
+    yr = datetime.now(tz).year
+    return (datetime(yr, 12, 16, 14, 0, tzinfo=tz),
+            datetime(yr, 12, 16, 15, 0, tzinfo=tz))
